@@ -2,6 +2,14 @@
 
 A small React + TypeScript frontend and Go REST API for the internship assignment.
 
+## Screenshots
+
+### Screenshot 1
+![Eneba Marketplace Screenshot 1](screenshots/Screenshot%202026-12-03%20143606.png)
+
+### Screenshot 2
+![Eneba Marketplace Screenshot 2](screenshots/Screenshot%202026-12-03%20143513.png)
+
 ## Requirements
 
 - Node.js 20.19+ or 22.12+
