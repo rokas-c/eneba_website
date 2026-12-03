@@ -1,0 +1,96 @@
+# Eneba Marketplace
+
+A small React + TypeScript frontend and Go REST API for the internship assignment.
+
+## Requirements
+
+- Node.js 20.19+ or 22.12+
+- pnpm 9 or newer
+- Go 1.22 or newer
+- PostgreSQL 16 or newer (local installation or Docker)
+
+## Run locally
+
+Make sure your local PostgreSQL server is running and create a database named `eneba` if it does not already exist. The schema and sample catalog are applied when the Go API starts.
+
+If you prefer Docker instead of your local installation, start a separate PostgreSQL instance from the project directory:
+
+```sh
+docker compose up -d postgres
+```
+
+Open two terminals from the project directory.
+
+Terminal 1, start the API (PowerShell). Replace `YOUR_PASSWORD` with your local PostgreSQL password; this value is only set in this terminal and is not stored in the repository:
+
+```powershell
+cd backend
+$env:DATABASE_URL = "postgres://postgres:YOUR_PASSWORD@localhost:5432/eneba?sslmode=disable"
+go run .
+```
+
+The API creates the schema and seeds the sample products and homepage blocks on startup.
+
+Terminal 2, install frontend dependencies once and start Vite:
+
+```sh
+cd frontend
+pnpm install
+pnpm dev
+```
+
+Open the local URL printed by Vite. Its `/api` requests are proxied to the Go server on port 8080.
+
+## Current scope
+
+- React + TypeScript app shell
+- Go API backed by PostgreSQL, with health, product list, product detail, search, and simulated checkout endpoints
+- Account registration, sign in, and sign out with hashed passwords and server-side sessions
+- Key-seller dashboard for posting and editing EUR listings, reviewing sales and order details, and removing listings, with key inventory tracked in PostgreSQL
+- Per-account demo wallet with simulated top-ups, purchase debits, seller credits, and transaction history
+- Account activity with order history and purchase issue reports, plus password settings
+- Verified product reviews that can be submitted once per completed purchase item
+- Admin ticket queue with search, status moderation, and buyer-visible resolution notes
+- Database-backed admin console with marketplace metrics, user/seller controls, product moderation, order cancellation, refund decisions and audit history
+- PostgreSQL-backed background queue with priorities, duplicate-job protection, worker-safe claiming, retries, failure history, and admin monitoring
+- Scheduled marketplace price analytics with separate immutable seller-offer histories, product low/average/high snapshots, period statistics, insights, and product-page charts
+- Checkout requires a signed-in account; saved orders are linked to that account
+- Database driven homepage blocks for the hero, categories, recommended products, and marketplace highlights
+- Vite development proxy between the frontend and API
+- Store page with platform and region filters plus price sorting
+- Product detail route for every sample product, with placeholder seller offers
+- Search by product name, category, or platform, including basic typo tolerance
+- Local browser cart with offer removal and server-validated demo checkout
+- PostgreSQL schema for products, offers, users, sessions, orders, and order items
+
+Products, sample sellers, and homepage blocks are seeded into PostgreSQL when the API starts. New orders receive unique `EN-` identifiers. Seller accounts can add offers to catalog products and paste multiple keys, one per line; each purchase consumes one available key and removes the offer when its stock reaches zero. Buyers use simulated wallet funds, and seller proceeds are credited to the seller's wallet. Buyers can see their orders in Activity, submit issue reports, and request a refund. Admins can moderate these requests in the console; approved demo refunds are credited to the buyer wallet and recorded in its transaction history. Admin actions are recorded in the audit log. Demo top-ups do not charge a payment method. Real payment processing is not implemented. Accounts are assigned the buyer role at registration; use the SQL below to promote accounts.
+
+The API worker queues wishlist price scans, order/seller in-app notices, refund status notices, and expired-session cleanup. Orders, inventory, and wallet changes stay transactional; notifications run after checkout. Email delivery is not configured in this demo. Admins can monitor, inspect, retry, and cancel eligible jobs from the Background jobs section.
+
+To promote a registered account to a key seller in pgAdmin's Query Tool, run:
+
+```sql
+UPDATE users
+SET role = 'key_seller'
+WHERE email = LOWER('seller@example.com');
+```
+
+Replace the example address with the account's registered email. `UPDATE 1` confirms that the role changed.
+
+To make a registered account an admin, run:
+
+```sql
+UPDATE users
+SET role = 'admin'
+WHERE email = LOWER('admin@example.com');
+```
+
+Replace the example address with the registered account's email. `UPDATE 1` confirms the account was promoted. Refresh the site or sign in again to show the Admin panel link.
+
+For a short Render review deployment, set `DATABASE_URL` on the Go service to the Render Postgres internal connection URL. Render's free Postgres databases expire after 30 days, so export or upgrade the database if you need to keep its data beyond the review period.
+
+## Before submission
+
+- Publish this repository and provide its GitHub URL.
+- Deploy the app and provide its public URL.
+- Save the full AI conversation history, including prompts and responses.

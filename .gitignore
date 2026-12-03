@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+/.gocache/
+/.gopath/
+/backend/backend.exe
+/backend/backend-wishlist.exe
+/backend/backend-seller.exe
+/backend/backend-search.exe
+/backend/backend-bonus.exe
+/backend/backend-queue.exe
+.DS_Store
+Thumbs.db
