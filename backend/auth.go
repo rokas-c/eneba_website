@@ -43,6 +43,9 @@ type Credentials struct {
 
 func registerHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !allowAuthRequest(w, r, "register") {
+			return
+		}
 		var credentials Credentials
 		if err := decodeCredentials(w, r, &credentials); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a valid email and password"})
@@ -84,6 +87,9 @@ func registerHandler(db *sql.DB) http.HandlerFunc {
 
 func loginHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !allowAuthRequest(w, r, "login") {
+			return
+		}
 		var credentials Credentials
 		if err := decodeCredentials(w, r, &credentials); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter your email and password"})

@@ -77,9 +77,10 @@ type SellerListing = { id: string; product: string; platform: string; region: st
 type SellerSale = { orderId: string; product: string; platform: string; region: string; price: number; currency: string; soldAt: string };
 type WalletTransaction = { kind: string; amount: number; createdAt: string };
 type ActivityItem = { id: number; reportId?: number; productName: string; platform: string; seller: string; region: string; price: number; currency: string; reportStatus?: string; reportNote?: string };
-type ActivityOrder = { orderId: string; total: number; currency: string; createdAt: string; items: ActivityItem[] };
+type ActivityOrder = { orderId: string; total: number; currency: string; status: string; createdAt: string; items: ActivityItem[] };
+type RetrievedOrderKey = { id: number; productName: string; key: string };
 type AdminReport = { id: number; orderId: string; buyer: string; product: string; platform: string; seller: string; region: string; price: number; currency: string; issueType: string; message: string; status: string; adminNote: string; createdAt: string; updatedAt: string };
-type WishlistItem = { id: number; slug: string; name: string; platform: string; region: string; cover: string; price: number; currency: string; available: boolean; targetPrice: number | null; notifyOnPriceDrop: boolean; notifyOnAvailability: boolean; addedAt: string; previousPrice: number | null; lowestPrice: number | null; highestPrice: number | null; averagePrice: number | null; history: { price: number; recordedAt: string }[]; offers: Offer[] };
+type WishlistItem = { id: number; slug: string; name: string; platform: string; region: string; cover: string; imageUrl?: string; price: number; currency: string; available: boolean; targetPrice: number | null; notifyOnPriceDrop: boolean; notifyOnAvailability: boolean; addedAt: string; previousPrice: number | null; lowestPrice: number | null; highestPrice: number | null; averagePrice: number | null; history: { price: number; recordedAt: string }[]; offers: Offer[] };
 type SiteNotification = { id: number; kind: string; title: string; message: string; productSlug: string; isRead: boolean; createdAt: string };
 type SearchSuggestions = { products: Product[]; popular: string[] };
 
@@ -305,7 +306,7 @@ function HeaderSearch({ initialQuery }: { initialQuery: string }) {
     <span aria-hidden="true">⌕</span>
     <input type="search" name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={translate("Search for games, top-ups and more")} aria-label="Search games and gift cards" aria-expanded={open} aria-controls="search-suggestions" autoComplete="off" />
     {open && <div className="search-suggestions" id="search-suggestions" aria-label="Search suggestions">
-      {suggestions.products.length > 0 && <div className="search-suggestion-group"><span className="search-suggestion-heading">{translate(query.trim() ? "Matching games" : "Explore games")}</span>{suggestions.products.map((product) => <a className="search-product-suggestion" href={`/product/${encodeURIComponent(product.slug)}`} key={product.slug}><span className={`search-suggestion-cover cover--${product.cover}`} aria-hidden="true">✦</span><span><strong>{product.name}</strong><small>{product.platform} · {product.category}</small></span><b>→</b></a>)}</div>}
+      {suggestions.products.length > 0 && <div className="search-suggestion-group"><span className="search-suggestion-heading">{translate(query.trim() ? "Matching games" : "Explore games")}</span>{suggestions.products.map((product) => <a className="search-product-suggestion" href={`/product/${encodeURIComponent(product.slug)}`} key={product.slug}><span className={`search-suggestion-cover cover--${product.cover}`} aria-hidden="true"><ProductArtwork url={product.imageUrl} alt="" className="product-artwork"/>✦</span><span><strong>{product.name}</strong><small>{product.platform} · {product.category}</small></span><b>→</b></a>)}</div>}
       {suggestions.popular.length > 0 && <div className="search-suggestion-group"><span className="search-suggestion-heading">{translate("Most searched")}</span>{suggestions.popular.map((term) => <button className="search-term-suggestion" type="button" key={term} onMouseDown={(event) => event.preventDefault()} onClick={() => searchPopular(term)}><span aria-hidden="true">⌕</span>{term}<b>↗</b></button>)}</div>}
       {suggestions.products.length === 0 && suggestions.popular.length === 0 && <p className="search-suggestion-empty">Search by game, platform, or category.</p>}
     </div>}
@@ -388,7 +389,7 @@ function HomePage() {
                 {block.imageUrl
                   ? <HomepageImage src={block.imageUrl} alt={block.imageAlt || block.title} className="home-banner-image" />
                   : featuredProducts.map((product, index) => <a className={`home-feature-tile home-feature-tile--${index + 1}`} href={`/product/${encodeURIComponent(product.slug)}`} key={product.slug}>
-                    <div className={`home-feature-cover cover--${product.cover}`}><HomepageImage src={product.imageUrl} alt={product.name} className="home-feature-image" /><span>{product.platform}</span><strong>{product.name}</strong><small>From {formatPrice(product.price, product.currency)}</small></div>
+                    <div className={`home-feature-cover cover--${product.cover}`}><ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="home-feature-image" /><span>{product.platform}</span><strong>{product.name}</strong><small>From {formatPrice(product.price, product.currency)}</small></div>
                   </a>)}
               </div>
             </section>
@@ -443,56 +444,67 @@ function StorePage() {
   const [requestStatus, setRequestStatus] = useState<RequestStatus>("loading");
   const [platform, setPlatform] = useState(params.get("platform") || "all");
   const [region, setRegion] = useState("all");
+  const [platforms, setPlatforms] = useState<string[]>([]);
+  const [regions, setRegions] = useState<string[]>([]);
   const [sort, setSort] = useState(params.get("sort") || "recommended");
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
-    fetch("/api/products")
+    fetch("/api/products/filters").then(response => response.ok ? response.json() as Promise<{ platforms: string[]; regions: string[] }> : null).then(filters => {
+      if (filters) { setPlatforms(filters.platforms); setRegions(filters.regions); }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = new URLSearchParams({ limit: "24", offset: String(offset), sort });
+    if (section) request.set("category", section);
+    if (platform !== "all") request.set("platform", platform);
+    if (region !== "all") request.set("region", region);
+    fetch("/api/products?" + request, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Could not load products");
+        setTotal(Number(response.headers.get("X-Total-Count") || 0));
         return response.json() as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
         setRequestStatus("ready");
       })
-      .catch(() => setRequestStatus("error"));
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setRequestStatus("error"); });
+    return () => controller.abort();
+  }, [section, platform, region, sort, offset]);
 
-  const platforms = [...new Set(products.map((product) => product.platform))].sort();
-  const regions = [...new Set(products.map((product) => product.region))].sort();
-  const sectionDetails: Record<string, { title: string; caption: string; heading: string; matches: (product: Product) => boolean }> = {
-    games: { title: "Games", caption: "Browse digital game keys across the platforms in our sample catalog.", heading: "Games", matches: () => true },
-    software: { title: "Software", caption: "Software listings will appear here when they are added to the catalog.", heading: "Software", matches: (product) => /software/i.test(product.category) },
-    "gift-cards": { title: "Gift cards", caption: "Gift card listings will appear here when they are added to the catalog.", heading: "Gift cards", matches: (product) => /gift.?card|ecard/i.test(product.category) },
-    "top-ups": { title: "Top-ups", caption: "Top-up listings will appear here when they are added to the catalog.", heading: "Top-ups", matches: (product) => /top.?up|e-money/i.test(product.category) },
-    giveaway: { title: "Giveaway", caption: "Giveaway offers will appear here when a promotion is active.", heading: "Giveaway offers", matches: () => false },
+  const sectionDetails: Record<string, { title: string; caption: string; heading: string }> = {
+    games: { title: "Games", caption: "Browse digital game keys across the platforms in our sample catalog.", heading: "Games" },
+    software: { title: "Software", caption: "Software listings will appear here when they are added to the catalog.", heading: "Software" },
+    "gift-cards": { title: "Gift cards", caption: "Gift card listings will appear here when they are added to the catalog.", heading: "Gift cards" },
+    "top-ups": { title: "Top-ups", caption: "Top-up listings will appear here when they are added to the catalog.", heading: "Top-ups" },
+    giveaway: { title: "Giveaway", caption: "Giveaway offers will appear here when a promotion is active.", heading: "Giveaway offers" },
   };
   const currentSection = sectionDetails[section];
-  const visibleProducts = products
-    .filter((product) => !currentSection || currentSection.matches(product))
-    .filter((product) => platform === "all" || product.platform === platform)
-    .filter((product) => region === "all" || product.region === region)
-    .sort((a, b) => sort === "price-low" ? a.price - b.price : sort === "price-high" ? b.price - a.price : sort === "name" ? a.name.localeCompare(b.name) : 0);
+  const visibleProducts = products;
 
   return (
     <main className="page-width inner-page">
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>{currentSection?.title || "Store"}</span></div>
       <div className="page-title-row">
         <div><p className="section-kicker">{translate("THE MARKETPLACE")}</p><h1 className="page-title">{translate(currentSection?.title || (sort === "price-low" ? "Cheap games" : "Explore games"))}</h1><p className="page-subtitle">{translate(currentSection?.caption || "A small sample catalog to shape the store experience.")}</p></div>
-        <span className="result-count">{requestStatus === "ready" ? visibleProducts.length + " products" : "Sample catalog"}</span>
+        <span className="result-count">{requestStatus === "ready" ? total + " products" : "Sample catalog"}</span>
       </div>
 
       <div className="store-layout">
         <aside className="filter-panel" aria-label="Product filters">
           <h2>{translate("Filters")}</h2>
           <label className="filter-field">{translate("Platform")}
-            <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+            <select value={platform} onChange={(event) => { setOffset(0); setPlatform(event.target.value); }}>
               <option value="all">All platforms</option>
               {platforms.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
           <label className="filter-field">{translate("Region")}
-            <select value={region} onChange={(event) => setRegion(event.target.value)}>
+            <select value={region} onChange={(event) => { setOffset(0); setRegion(event.target.value); }}>
               <option value="all">All regions</option>
               {regions.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
@@ -504,7 +516,7 @@ function StorePage() {
           <div className="results-toolbar">
             <h2 id="store-results-title">{currentSection?.heading || (sort === "price-low" ? "Cheapest games" : "All games")}</h2>
             <label className="sort-field">{translate("Sort by")}
-              <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <select value={sort} onChange={(event) => { setOffset(0); setSort(event.target.value); }}>
                 <option value="recommended">{translate("Recommended")}</option>
                 <option value="price-low">{translate("Price: low to high")}</option>
                 <option value="price-high">{translate("Price: high to low")}</option>
@@ -520,6 +532,7 @@ function StorePage() {
               {visibleProducts.map((product) => <ProductCard key={product.slug} product={product} />)}
             </div>
           )}
+          {requestStatus === "ready" && total > 24 && <div className="catalog-pagination"><button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 24))}>Previous</button><span>{Math.floor(offset / 24) + 1} / {Math.ceil(total / 24)}</span><button type="button" disabled={offset + 24 >= total} onClick={() => setOffset(offset + 24)}>Next</button></div>}
         </section>
       </div>
     </main>
@@ -531,7 +544,7 @@ function ProductCard({ product, home = false }: { product: Product; home?: boole
     <article className={"product-card" + (home ? " home-product-card" : "")}>
       <a className="product-card-link" href={"/product/" + encodeURIComponent(product.slug)}>
         <div className={"product-cover cover--" + product.cover}>
-          {home && <HomepageImage src={product.imageUrl} alt={product.name} className="home-card-image" />}
+          <ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="product-artwork" />
           <span className="product-cover-kicker">{product.category}</span>
           <strong>{product.name}</strong>
           <span className="product-cover-footer">DIGITAL GAME KEY</span>
@@ -548,9 +561,16 @@ function ProductCard({ product, home = false }: { product: Product; home?: boole
 }
 
 function HomepageImage({ src, alt, className }: { src?: string; alt: string; className: string }) {
+  const [failed, setFailed] = useState(!src);
   return <div className={`home-image-slot ${className}`} role="img" aria-label={`${alt} image`}>
-    {src ? <img src={src} alt={alt} loading="lazy" /> : <span aria-hidden="true">Image</span>}
+    {!failed && src ? <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} /> : <span aria-hidden="true">Artwork unavailable</span>}
   </div>;
+}
+
+function ProductArtwork({ url, alt, className }: { url?: string; alt: string; className: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) return null;
+  return <img className={className} src={url} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
 function WishlistButton({productSlug}:{productSlug:string}) {
@@ -587,7 +607,7 @@ function WishlistCard({item,onRemove,onAddToCart}:{item:WishlistItem;onRemove:()
   const update=async(nextTarget=target,nextDrop=dropAlert,nextStock=stockAlert)=>{const response=await fetch(`/api/wishlist/items/${item.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({targetPrice:Number(nextTarget)||0,notifyOnPriceDrop:nextDrop,notifyOnAvailability:nextStock})});if(response.ok){setSaved(true);window.setTimeout(()=>setSaved(false),1800);}else{setSaved(false);}};
   const changePeriod=async(value:string)=>{setPeriod(value);try{const response=await fetch(`/api/products/${encodeURIComponent(item.slug)}/price-history?period=${value}`);if(response.ok)setHistory(await response.json() as typeof history);}catch{}}
   const chartPoints=history.length>1?history.map((point,index)=>`${index*280/(history.length-1)},${70-(point.price-Math.min(...history.map(p=>p.price)))/(Math.max(...history.map(p=>p.price))-Math.min(...history.map(p=>p.price))||1)*58}`).join(" "):"";
-  return <article className="wishlist-card"><div className={`wishlist-cover cover--${item.cover}`}><span>{item.platform}</span><strong>{item.name}</strong><a href={`/product/${encodeURIComponent(item.slug)}`}>View product →</a></div><div className="wishlist-card-main"><div className="wishlist-product-heading"><div><a href={`/product/${encodeURIComponent(item.slug)}`}><h2>{item.name}</h2></a><span>{item.platform} · {item.region}</span></div>{!item.available&&<span className="wishlist-unavailable">Unavailable</span>}</div><div className="wishlist-price-row"><strong>{formatPrice(item.price,item.currency)}</strong>{item.previousPrice!==null&&item.previousPrice!==item.price&&<span className={item.price<item.previousPrice?"price-drop":"price-rise"}>{item.price<item.previousPrice?"↓":"↑"} {Math.abs((item.price-item.previousPrice)/item.previousPrice*100).toFixed(0)}%</span>}</div><div className="wishlist-chart"><div className="wishlist-chart-heading"><span>Recorded price history</span><select aria-label={`History period for ${item.name}`} value={period} onChange={event=>void changePeriod(event.target.value)}><option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option><option value="all">All history</option></select></div>{history.length>1?<svg viewBox="0 0 280 76" preserveAspectRatio="none" role="img" aria-label={`${history.length} recorded price changes`}>{chartPoints&&<polyline points={chartPoints} fill="none" stroke="#d3ff23" strokeWidth="3" strokeLinejoin="round"/>}</svg>:<p>Price tracking starts with the first recorded change.</p>}</div><div className="wishlist-price-stats"><span>Lowest <b>{item.lowestPrice===null?"—":formatPrice(item.lowestPrice,item.currency)}</b></span><span>Average <b>{item.averagePrice===null?"—":formatPrice(item.averagePrice,item.currency)}</b></span><span>Highest <b>{item.highestPrice===null?"—":formatPrice(item.highestPrice,item.currency)}</b></span></div><div className="wishlist-alerts"><label>Notify below <span><input aria-label={`Target price for ${item.name}`} type="number" min="0" step="0.01" value={target} onChange={event=>setTarget(event.target.value)} placeholder="No target"/><button type="button" onClick={()=>void update()}>Set</button></span></label><label><input type="checkbox" checked={dropAlert} onChange={event=>{setDropAlert(event.target.checked);void update(target,event.target.checked,stockAlert);}}/> Price drops</label><label><input type="checkbox" checked={stockAlert} onChange={event=>{setStockAlert(event.target.checked);void update(target,dropAlert,event.target.checked);}}/> Back in stock</label>{saved&&<small>Alert settings saved</small>}</div><div className="wishlist-actions"><button className="checkout-button" disabled={!item.available} onClick={onAddToCart}>{item.available?"Add to cart":"Unavailable"}</button><button className="report-cancel" onClick={onRemove}>Remove</button><small>Added {new Date(item.addedAt).toLocaleDateString()}</small></div></div></article>;
+  return <article className="wishlist-card"><div className={`wishlist-cover cover--${item.cover}`}><ProductArtwork url={item.imageUrl} alt="" className="product-artwork"/><span>{item.platform}</span><strong>{item.name}</strong><a href={`/product/${encodeURIComponent(item.slug)}`}>View product →</a></div><div className="wishlist-card-main"><div className="wishlist-product-heading"><div><a href={`/product/${encodeURIComponent(item.slug)}`}><h2>{item.name}</h2></a><span>{item.platform} · {item.region}</span></div>{!item.available&&<span className="wishlist-unavailable">Unavailable</span>}</div><div className="wishlist-price-row"><strong>{formatPrice(item.price,item.currency)}</strong>{item.previousPrice!==null&&item.previousPrice!==item.price&&<span className={item.price<item.previousPrice?"price-drop":"price-rise"}>{item.price<item.previousPrice?"↓":"↑"} {Math.abs((item.price-item.previousPrice)/item.previousPrice*100).toFixed(0)}%</span>}</div><div className="wishlist-chart"><div className="wishlist-chart-heading"><span>Recorded price history</span><select aria-label={`History period for ${item.name}`} value={period} onChange={event=>void changePeriod(event.target.value)}><option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option><option value="all">All history</option></select></div>{history.length>1?<svg viewBox="0 0 280 76" preserveAspectRatio="none" role="img" aria-label={`${history.length} recorded price changes`}>{chartPoints&&<polyline points={chartPoints} fill="none" stroke="#d3ff23" strokeWidth="3" strokeLinejoin="round"/>}</svg>:<p>Price tracking starts with the first recorded change.</p>}</div><div className="wishlist-price-stats"><span>Lowest <b>{item.lowestPrice===null?"—":formatPrice(item.lowestPrice,item.currency)}</b></span><span>Average <b>{item.averagePrice===null?"—":formatPrice(item.averagePrice,item.currency)}</b></span><span>Highest <b>{item.highestPrice===null?"—":formatPrice(item.highestPrice,item.currency)}</b></span></div><div className="wishlist-alerts"><label>Notify below <span><input aria-label={`Target price for ${item.name}`} type="number" min="0" step="0.01" value={target} onChange={event=>setTarget(event.target.value)} placeholder="No target"/><button type="button" onClick={()=>void update()}>Set</button></span></label><label><input type="checkbox" checked={dropAlert} onChange={event=>{setDropAlert(event.target.checked);void update(target,event.target.checked,stockAlert);}}/> Price drops</label><label><input type="checkbox" checked={stockAlert} onChange={event=>{setStockAlert(event.target.checked);void update(target,dropAlert,event.target.checked);}}/> Back in stock</label>{saved&&<small>Alert settings saved</small>}</div><div className="wishlist-actions"><button className="checkout-button" disabled={!item.available} onClick={onAddToCart}>{item.available?"Add to cart":"Unavailable"}</button><button className="report-cancel" onClick={onRemove}>Remove</button><small>Added {new Date(item.addedAt).toLocaleDateString()}</small></div></div></article>;
 }
 
 function AccountPage({ register }: { register: boolean }) {
@@ -876,8 +896,8 @@ function WalletPage() {
           {wallet.transactions.length === 0
             ? <p className="demo-caption">Your wallet activity will appear here.</p>
             : wallet.transactions.map((transaction, index) => <article className="wallet-transaction" key={transaction.createdAt + index}>
-                <span><strong>{transaction.kind === "demo_deposit" ? "Demo top-up" : transaction.kind === "top_up_bonus" ? "20% top-up bonus" : transaction.kind === "sale" ? "Seller earnings" : transaction.kind === "refund" ? "Refund" : "Purchase"}</strong><small>{new Date(transaction.createdAt).toLocaleString()}</small></span>
-                <strong className={transaction.kind === "purchase" ? "wallet-debit" : "wallet-credit"}>{transaction.kind === "purchase" ? "−" : "+"}{formatPrice(transaction.amount, "EUR")}</strong>
+                <span><strong>{transaction.kind === "demo_deposit" ? "Demo top-up" : transaction.kind === "top_up_bonus" ? "20% top-up bonus" : transaction.kind === "sale" ? "Seller earnings" : transaction.kind === "sale_reversal" ? "Reversed seller earnings" : transaction.kind === "refund" ? "Refund" : "Purchase"}</strong><small>{new Date(transaction.createdAt).toLocaleString()}</small></span>
+                <strong className={transaction.kind === "purchase" || transaction.kind === "sale_reversal" ? "wallet-debit" : "wallet-credit"}>{transaction.kind === "purchase" || transaction.kind === "sale_reversal" ? "−" : "+"}{formatPrice(transaction.amount, "EUR")}</strong>
               </article>)}
         </section>
       </div>}
@@ -887,6 +907,9 @@ function WalletPage() {
 
 function ActivityPage() {
   const [orders, setOrders] = useState<ActivityOrder[]>([]);
+  const [orderKeys, setOrderKeys] = useState<Record<string, RetrievedOrderKey[]>>({});
+  const [visibleKeysOrder, setVisibleKeysOrder] = useState<string | null>(null);
+  const [loadingKeysOrder, setLoadingKeysOrder] = useState<string | null>(null);
   const [status, setStatus] = useState<RequestStatus>("loading");
   const [error, setError] = useState("");
   const [reportItem, setReportItem] = useState<number | null>(null);
@@ -911,6 +934,30 @@ function ActivityPage() {
       setStatus("error");
     });
   }, []);
+
+  const toggleOrderKeys = async (orderId: string) => {
+    setError("");
+    if (visibleKeysOrder === orderId) {
+      setVisibleKeysOrder(null);
+      return;
+    }
+    if (orderKeys[orderId]) {
+      setVisibleKeysOrder(orderId);
+      return;
+    }
+    setLoadingKeysOrder(orderId);
+    try {
+      const response = await fetch(`/api/account/orders/${encodeURIComponent(orderId)}`);
+      const result = await response.json() as { items?: RetrievedOrderKey[]; error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not load purchased keys.");
+      setOrderKeys(current => ({ ...current, [orderId]: result.items || [] }));
+      setVisibleKeysOrder(orderId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load purchased keys.");
+    } finally {
+      setLoadingKeysOrder(null);
+    }
+  };
 
   const submitReport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -963,6 +1010,8 @@ function ActivityPage() {
           ? <div className="catalog-message">You haven’t made a purchase yet. <a href="/store">Browse the store.</a></div>
           : <div className="activity-orders">{orders.map((order) => <section className="activity-order" key={order.orderId}>
               <header><span><strong>Order {order.orderId}</strong><small>{new Date(order.createdAt).toLocaleString()}</small></span><strong>{formatPrice(order.total, order.currency)}</strong></header>
+              {order.status === "completed" && <button className="report-open order-keys-toggle" type="button" disabled={loadingKeysOrder === order.orderId} onClick={() => void toggleOrderKeys(order.orderId)}>{loadingKeysOrder === order.orderId ? "Loading keys…" : visibleKeysOrder === order.orderId ? "Hide purchased keys" : "View purchased keys"}</button>}
+              {visibleKeysOrder === order.orderId && orderKeys[order.orderId] && <div className="purchased-keys">{orderKeys[order.orderId].map(item => <div className="purchased-key" key={item.id}><strong>{item.productName}</strong><code>{item.key}</code></div>)}</div>}
               {refundOrder === order.orderId ? <form className="report-form" onSubmit={(event) => submitRefund(event, order.orderId)}><label className="checkout-field">Refund request reason<textarea required maxLength={1000} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} placeholder="Tell us why you are requesting a refund" /></label><div className="report-actions"><button className="secondary-button" disabled={submitting}>{submitting ? "Sending…" : "Submit request"}</button><button type="button" className="report-cancel" onClick={() => setRefundOrder(null)}>Cancel</button></div></form> : <button type="button" className="report-open" onClick={() => { setError(""); setRefundOrder(order.orderId); }}>Request a refund</button>}
               <div className="activity-items">{order.items.map((item) => <article className="activity-item" key={item.id}>
                   <div className="activity-item-heading"><span><strong>{item.productName}</strong><small>{item.platform} · {item.region} · {item.seller}</small></span><strong>{formatPrice(item.price, item.currency)}</strong></div>
@@ -1021,7 +1070,8 @@ function SettingsPage() {
       if (!response.ok) throw new Error(result.error || "Could not update your password.");
       setCurrentPassword("");
       setNewPassword("");
-      setNotice("Your password has been updated.");
+      setAccount(null);
+      setNotice("Your password has been updated. Sign in again to continue.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not update your password.");
     } finally {
@@ -1035,7 +1085,7 @@ function SettingsPage() {
       <p className="section-kicker">YOUR ACCOUNT</p>
       <h1 className="page-title">Settings</h1>
       {loading && <div className="catalog-message">Loading your settings…</div>}
-      {!loading && !account && <section className="auth-required"><p className="page-subtitle">{error || "Sign in to manage your settings."}</p><a className="hero-cta" href="/login?returnTo=%2Fsettings">Sign in <span aria-hidden="true">→</span></a></section>}
+      {!loading && !account && <section className="auth-required"><p className="page-subtitle">{notice || error || "Sign in to manage your settings."}</p><a className="hero-cta" href="/login?returnTo=%2Fsettings">Sign in <span aria-hidden="true">→</span></a></section>}
       {!loading && account && <div className="settings-layout">
         <section className="settings-summary"><h2>Account details</h2><span>Email</span><strong>{account.email}</strong><span>Account type</span><strong>{account.role === "key_seller" ? "Key seller" : account.role === "admin" ? "Admin" : "Buyer"}</strong><span>Balance</span><strong>{formatPrice(account.balance, "EUR")}</strong></section>
         <form className="settings-form" onSubmit={changePassword}>
@@ -1197,6 +1247,7 @@ function ProductPage({ slug }: { slug: string }) {
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><a href="/store">Store</a><span>›</span><span>{product.name}</span></div>
       <section className="product-detail">
         <div className={"product-detail-cover cover--" + product.cover}>
+          <ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="product-artwork product-detail-artwork" />
           <span className="product-cover-kicker">{product.category}</span>
           <strong>{product.name}</strong>
           <span className="sample-stamp">DIGITAL LISTING</span>
@@ -1308,34 +1359,41 @@ function SearchPage() {
   const query = new URLSearchParams(window.location.search).get("q")?.trim() || "";
   const [products, setProducts] = useState<Product[]>([]);
   const [requestStatus, setRequestStatus] = useState<RequestStatus>("loading");
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     if (!query) {
       setProducts([]);
+      setTotal(0);
       setRequestStatus("ready");
       return;
     }
-    fetch("/api/search?q=" + encodeURIComponent(query))
+    const controller = new AbortController();
+    fetch("/api/search?q=" + encodeURIComponent(query) + "&limit=24&offset=" + offset, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Search request failed");
+        setTotal(Number(response.headers.get("X-Total-Count") || 0));
         return response.json() as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
         setRequestStatus("ready");
       })
-      .catch(() => setRequestStatus("error"));
-  }, [query]);
+      .catch(() => { if (!controller.signal.aborted) setRequestStatus("error"); });
+    return () => controller.abort();
+  }, [query, offset]);
 
   return (
     <main className="page-width inner-page">
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>Search</span></div>
-      <div className="page-title-row"><div><p className="section-kicker">SEARCH THE MARKETPLACE</p><h1 className="page-title">{query ? "Results for “" + query + "”" : "Search games"}</h1></div><span className="result-count">{requestStatus === "ready" ? products.length + " results" : ""}</span></div>
+      <div className="page-title-row"><div><p className="section-kicker">SEARCH THE MARKETPLACE</p><h1 className="page-title">{query ? "Results for “" + query + "”" : "Search games"}</h1></div><span className="result-count">{requestStatus === "ready" ? total + " results" : ""}</span></div>
       {requestStatus === "loading" && <div className="catalog-message">Searching products…</div>}
       {requestStatus === "error" && <div className="catalog-message catalog-message--error">Search is unavailable. Start the Go server and try again.</div>}
       {requestStatus === "ready" && !query && <div className="catalog-message">Enter a game name in the search bar above.</div>}
       {requestStatus === "ready" && query && products.length === 0 && <div className="catalog-message">No matching products yet. Try a shorter name or check the spelling.</div>}
       {requestStatus === "ready" && products.length > 0 && <div className="store-grid search-grid">{products.map((product) => <ProductCard key={product.slug} product={product} />)}</div>}
+      {requestStatus === "ready" && total > 24 && <div className="catalog-pagination"><button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 24))}>Previous</button><span>{Math.floor(offset / 24) + 1} / {Math.ceil(total / 24)}</span><button type="button" disabled={offset + 24 >= total} onClick={() => setOffset(offset + 24)}>Next</button></div>}
     </main>
   );
 }
@@ -1383,7 +1441,7 @@ function CartPage() {
           <section className="cart-list" aria-label="Cart items">
             {entries.map(({ line, product, offer }) => (
               <article className="cart-item" key={line.productSlug + ":" + line.offerId}>
-                <div className={"cart-cover cover--" + product.cover}><strong>{product.name}</strong></div>
+                <div className={"cart-cover cover--" + product.cover}><ProductArtwork url={product.imageUrl} alt="" className="product-artwork" /><strong>{product.name}</strong></div>
                 <div className="cart-item-info"><strong>{product.name}</strong><span>{offer.seller} · {offer.region}</span><button type="button" className="remove-button" onClick={() => removeLine(line)}>Remove</button></div>
                 <strong className="offer-price">{formatPrice(offer.price, offer.currency)}</strong>
               </article>

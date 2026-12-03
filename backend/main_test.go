@@ -1,12 +1,15 @@
 package main
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFrontendHandlerServesSPAAndAssets(t *testing.T) {
@@ -42,5 +45,78 @@ func TestFrontendHandlerServesSPAAndAssets(t *testing.T) {
 	handler.ServeHTTP(missingAsset, httptest.NewRequest(http.MethodGet, "/assets/missing.js", nil))
 	if missingAsset.Code != http.StatusNotFound {
 		t.Fatalf("expected missing asset to return 404, got %d", missingAsset.Code)
+	}
+}
+
+func TestHTTPServerTimeoutConfiguration(t *testing.T) {
+	server := newHTTPServer(":8080", http.NotFoundHandler())
+	if server.ReadHeaderTimeout != 5*time.Second || server.ReadTimeout != 30*time.Second ||
+		server.WriteTimeout != 30*time.Second || server.IdleTimeout != 60*time.Second {
+		t.Fatalf("unexpected HTTP server timeouts: header=%s read=%s write=%s idle=%s",
+			server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout)
+	}
+}
+
+func TestServeHTTPGracefulShutdown(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestStarted := make(chan struct{})
+	finishRequest := make(chan struct{})
+	shutdownStarted := make(chan struct{})
+	server := newHTTPServer(listener.Addr().String(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(requestStarted)
+		<-finishRequest
+		w.WriteHeader(http.StatusOK)
+	}))
+	server.RegisterOnShutdown(func() { close(shutdownStarted) })
+	signals := make(chan os.Signal, 1)
+	serveResult := make(chan error, 1)
+	go func() { serveResult <- serveHTTP(server, listener, signals) }()
+	defer func() { _ = server.Close() }()
+
+	responseResult := make(chan error, 1)
+	go func() {
+		response, err := http.Get("http://" + listener.Addr().String())
+		if err != nil {
+			responseResult <- err
+			return
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			responseResult <- fmt.Errorf("request returned HTTP %d", response.StatusCode)
+			return
+		}
+		responseResult <- nil
+	}()
+
+	select {
+	case <-requestStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not start handling the request")
+	}
+	signals <- os.Interrupt
+	select {
+	case <-shutdownStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not begin graceful shutdown")
+	}
+	close(finishRequest)
+	select {
+	case err := <-responseResult:
+		if err != nil {
+			t.Fatalf("in-flight request did not complete during shutdown: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("in-flight request did not finish")
+	}
+	select {
+	case err := <-serveResult:
+		if err != nil {
+			t.Fatalf("server shutdown returned an error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not exit after graceful shutdown")
 	}
 }

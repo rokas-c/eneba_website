@@ -37,12 +37,17 @@ Terminal 1, start the API (PowerShell). Replace `YOUR_PASSWORD` with your local 
 ```powershell
 cd backend
 $env:DATABASE_URL = "postgres://postgres:YOUR_PASSWORD@localhost:5432/eneba?sslmode=disable"
+$env:KEY_ENCRYPTION_KEY = "<base64-encoded-32-byte-secret>"
 go run .
 ```
+
+Generate `KEY_ENCRYPTION_KEY` once using a cryptographically secure random generator, encoded as standard Base64 for exactly 32 random bytes. Keep the same value across restarts and deployments; losing or changing it makes encrypted seller inventory and purchased keys unreadable. Set it as a local environment variable and as a secret environment variable on Render. Never commit it or put it in the Dockerfile. Existing plaintext inventory and order keys are encrypted transactionally during API startup before requests are served; startup stops if the secret is missing, malformed, or cannot decrypt existing encrypted keys.
 
 If you started PostgreSQL with Docker Compose, use the same `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` values from the previous step in `DATABASE_URL` instead of the example `postgres` user.
 
 The API creates the schema and seeds the sample products and homepage blocks on startup.
+
+The Go HTTP server uses a 5-second header read timeout, 30-second total request read and response write timeouts, and a 60-second keep-alive idle timeout. On `SIGINT` or `SIGTERM`, it allows active requests up to 10 seconds to finish before forcing connections closed.
 
 Terminal 2, install frontend dependencies once and start Vite:
 
@@ -61,7 +66,7 @@ This repository includes a root `Dockerfile` that builds the React frontend and 
 1. Push the project to a GitHub repository.
 2. In Render, create a PostgreSQL database and a new **Web Service** connected to the repository.
 3. Choose **Docker** as the runtime and leave the Dockerfile path as `./Dockerfile` at the repository root.
-4. Add `DATABASE_URL` to the web service using the database's **internal** connection URL from Render. Keep it as a Render environment variable; do not put it in the Dockerfile or commit it to the repository.
+4. Add `DATABASE_URL` using the database's **internal** connection URL and add `KEY_ENCRYPTION_KEY` as a secret environment variable. Keep both out of the Dockerfile and repository. Use one stable encryption key for every instance and deployment. Set `TRUST_RENDER_PROXY=true` on a public Render web service so authentication limits use Render's sanitized `CF-Connecting-IP` header; leave it unset for direct/local hosting.
 5. Deploy. Render supplies `PORT` to the container; the server listens on that value and defaults to `8080` for local runs.
 
 The service applies the PostgreSQL schema and seeds the sample products and homepage content during startup. The database is persistent across web-service redeployments. Use Render's internal database URL when both services are in the same region. Keep the database and application in the same region to use that private connection.
@@ -90,7 +95,7 @@ To review the deployment, open the public `onrender.com` service URL and check `
 - Local browser cart with offer removal and server-validated demo checkout
 - PostgreSQL schema for products, offers, users, sessions, orders, and order items
 
-Products, sample sellers, and homepage blocks are seeded into PostgreSQL when the API starts. New orders receive unique `EN-` identifiers. Seller accounts can add offers to catalog products and paste multiple keys, one per line; each purchase consumes one available key and removes the offer when its stock reaches zero. Buyers use simulated wallet funds, and seller proceeds are credited to the seller's wallet. Buyers can see their orders in Activity, submit issue reports, and request a refund. Admins can moderate these requests in the console; approved demo refunds are credited to the buyer wallet and recorded in its transaction history. Admin actions are recorded in the audit log. Demo top-ups do not charge a payment method. Real payment processing is not implemented. Accounts are assigned the buyer role at registration; use the SQL below to promote accounts.
+Products, sample sellers, and homepage blocks are seeded into PostgreSQL when the API starts. New orders receive unique `EN-` identifiers. Seller accounts can add offers to catalog products and paste multiple keys, one per line; each purchase consumes one available key and removes the offer when its stock reaches zero. Buyers use simulated wallet funds, and seller proceeds are credited to the seller's wallet. Buyers can see their orders in Activity, submit issue reports, and request a refund. Admins can moderate these requests in the console; approved demo refunds and admin cancellations return the order total to the buyer and reverse seller proceeds in the same database transaction. If a seller has already spent part of those proceeds, the action is rejected without changing balances or order status. A delivered digital key remains consumed because the demo cannot verify whether it has been redeemed. Admin actions are recorded in the audit log. Demo top-ups do not charge a payment method. Real payment processing is not implemented. Accounts are assigned the buyer role at registration; use the SQL below to promote accounts.
 
 The API worker queues wishlist price scans, order/seller in-app notices, refund status notices, and expired-session cleanup. Orders, inventory, and wallet changes stay transactional; notifications run after checkout. Email delivery is not configured in this demo. Admins can monitor, inspect, retry, and cancel eligible jobs from the Background jobs section.
 

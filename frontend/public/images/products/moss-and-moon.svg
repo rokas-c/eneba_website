@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none">
+  <defs>
+    <linearGradient id="forest" x2="0" y2="1"><stop stop-color="#172638"/><stop offset=".55" stop-color="#294d50"/><stop offset="1" stop-color="#b18c62"/></linearGradient>
+    <radialGradient id="moon"><stop stop-color="#f2e7c8"/><stop offset="1" stop-color="#d4bb8a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="moss" x2="0" y2="1"><stop stop-color="#87a57b"/><stop offset="1" stop-color="#315345"/></linearGradient>
+  </defs>
+  <path fill="url(#forest)" d="M0 0h600v900H0z"/><circle cx="405" cy="245" r="140" fill="url(#moon)"/><circle cx="405" cy="245" r="64" fill="#e7dfc2"/>
+  <path fill="#203c3b" d="M0 340q64-72 120 0 64-107 130 0 72-127 144 0 60-99 122 0 48-74 84-13v573H0z"/>
+  <path fill="#182d30" d="M0 470q72-95 137 0 51-116 106 0 70-155 145 0 53-96 107 0 54-91 105 0v430H0z"/>
+  <path fill="#695542" d="M168 900V538q0-154 132-154t132 154v362z"/><path fill="#1c3435" d="M225 900V555q0-87 75-87t75 87v345z"/>
+  <path fill="url(#moss)" d="M119 900q40-123 93-152 19-87 89-99 55-79 111-19 81-18 96 71 59 35 65 199z"/>
+  <g fill="#e6d39a"><circle cx="101" cy="568" r="5"/><circle cx="470" cy="493" r="4"/><circle cx="133" cy="723" r="3"/><circle cx="523" cy="680" r="5"/><circle cx="382" cy="620" r="3"/><circle cx="245" cy="350" r="4"/></g>
+  <g fill="#a4bc87"><path d="M74 813q-36-88 4-128 37 62-4 128m438 35q-8-85 45-112 19 70-45 112M125 900q-14-68 30-98 17 58-30 98"/></g>
+</svg>

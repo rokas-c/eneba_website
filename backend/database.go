@@ -33,13 +33,11 @@ func seedProducts(ctx context.Context, db *sql.DB, products []Product) error {
 
 	for _, product := range products {
 		_, err := tx.ExecContext(ctx, `INSERT INTO products
-			(slug, name, category, platform, region, price, currency, cover, description)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category,
-			platform = EXCLUDED.platform, region = EXCLUDED.region, price = EXCLUDED.price,
-			currency = EXCLUDED.currency, cover = EXCLUDED.cover, description = EXCLUDED.description`,
+			(slug, name, category, platform, region, price, currency, cover, description, image_url)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (slug) DO NOTHING`,
 			product.Slug, product.Name, product.Category, product.Platform, product.Region,
-			product.Price, product.Currency, product.Cover, product.Description)
+			product.Price, product.Currency, product.Cover, product.Description, product.ImageURL)
 		if err != nil {
 			return fmt.Errorf("seed product %q: %w", product.Slug, err)
 		}
@@ -47,8 +45,7 @@ func seedProducts(ctx context.Context, db *sql.DB, products []Product) error {
 			_, err := tx.ExecContext(ctx, `INSERT INTO offers
 				(id, product_slug, seller, price, currency, region, delivery)
 				VALUES ($1, $2, $3, $4, $5, $6, $7)
-				ON CONFLICT (id) DO UPDATE SET product_slug = EXCLUDED.product_slug, seller = EXCLUDED.seller,
-				price = EXCLUDED.price, currency = EXCLUDED.currency, region = EXCLUDED.region, delivery = EXCLUDED.delivery`,
+				ON CONFLICT (id) DO NOTHING`,
 				offer.ID, product.Slug, offer.Seller, offer.Price, offer.Currency, offer.Region, offer.Delivery)
 			if err != nil {
 				return fmt.Errorf("seed offer %q: %w", offer.ID, err)
@@ -90,37 +87,28 @@ func seedHomepage(ctx context.Context, db *sql.DB) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO homepage_blocks
 			(id, kind, position, eyebrow, title, accent_text, description, cta_label, cta_href, theme)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, position = EXCLUDED.position,
-			eyebrow = EXCLUDED.eyebrow, title = EXCLUDED.title, accent_text = EXCLUDED.accent_text,
-			description = EXCLUDED.description, cta_label = EXCLUDED.cta_label,
-			cta_href = EXCLUDED.cta_href, theme = EXCLUDED.theme`,
+			ON CONFLICT DO NOTHING`,
 			block.ID, block.Kind, block.Position, block.Eyebrow, block.Title, block.AccentText,
 			block.Description, block.CTALabel, block.CTAHref, block.Theme)
 		if err != nil {
 			return fmt.Errorf("seed homepage block %q: %w", block.ID, err)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM homepage_block_items WHERE block_id = $1`, block.ID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM homepage_block_products WHERE block_id = $1`, block.ID); err != nil {
-			return err
-		}
 	}
 	for index, item := range categoryItems {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO homepage_block_items (block_id, position, title, description, icon, href, theme)
-			VALUES ('categories', $1, $2, $3, $4, $5, $6)`, index+1, item.Title, item.Description, item.Icon, item.Href, item.Theme); err != nil {
+			VALUES ('categories', $1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, index+1, item.Title, item.Description, item.Icon, item.Href, item.Theme); err != nil {
 			return fmt.Errorf("seed homepage category %q: %w", item.Title, err)
 		}
 	}
 	for index, item := range highlightItems {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO homepage_block_items (block_id, position, title, description, icon, href, theme)
-			VALUES ('highlights', $1, $2, $3, $4, $5, $6)`, index+1, item.Title, item.Description, item.Icon, item.Href, item.Theme); err != nil {
+			VALUES ('highlights', $1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, index+1, item.Title, item.Description, item.Icon, item.Href, item.Theme); err != nil {
 			return fmt.Errorf("seed homepage highlight %q: %w", item.Title, err)
 		}
 	}
 	for index, slug := range []string{"last-orbit", "neon-rally", "moss-and-moon"} {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO homepage_block_products (block_id, position, product_slug)
-			VALUES ('recommended', $1, $2)`, index+1, slug); err != nil {
+			VALUES ('recommended', $1, $2) ON CONFLICT DO NOTHING`, index+1, slug); err != nil {
 			return fmt.Errorf("seed recommended product %q: %w", slug, err)
 		}
 	}
@@ -206,7 +194,7 @@ func loadHomepage(ctx context.Context, db *sql.DB) ([]HomepageBlock, error) {
 }
 
 func loadProducts(ctx context.Context, db *sql.DB) ([]Product, error) {
-	rows, err := db.QueryContext(ctx, `SELECT slug, name, category, platform, region, price, currency, cover, description
+	rows, err := db.QueryContext(ctx, `SELECT slug, name, category, platform, region, price, currency, cover, description, image_url
 		FROM products WHERE moderation_status = 'approved' ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -216,7 +204,7 @@ func loadProducts(ctx context.Context, db *sql.DB) ([]Product, error) {
 	for rows.Next() {
 		var product Product
 		if err := rows.Scan(&product.Slug, &product.Name, &product.Category, &product.Platform, &product.Region,
-			&product.Price, &product.Currency, &product.Cover, &product.Description); err != nil {
+			&product.Price, &product.Currency, &product.Cover, &product.Description, &product.ImageURL); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -258,9 +246,9 @@ func loadProducts(ctx context.Context, db *sql.DB) ([]Product, error) {
 
 func loadProduct(ctx context.Context, db *sql.DB, slug string) (Product, error) {
 	var product Product
-	err := db.QueryRowContext(ctx, `SELECT slug, name, category, platform, region, price, currency, cover, description
+	err := db.QueryRowContext(ctx, `SELECT slug, name, category, platform, region, price, currency, cover, description, image_url
 		FROM products WHERE slug = $1 AND moderation_status = 'approved'`, slug).Scan(&product.Slug, &product.Name, &product.Category,
-		&product.Platform, &product.Region, &product.Price, &product.Currency, &product.Cover, &product.Description)
+		&product.Platform, &product.Region, &product.Price, &product.Currency, &product.Cover, &product.Description, &product.ImageURL)
 	if err != nil {
 		return Product{}, err
 	}

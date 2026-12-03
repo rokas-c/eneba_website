@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none">
+  <defs>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#17102b"/><stop offset=".64" stop-color="#37204f"/><stop offset="1" stop-color="#c04e69"/></linearGradient>
+    <linearGradient id="car" x2="1" y2="1"><stop stop-color="#f5cb73"/><stop offset=".5" stop-color="#e87570"/><stop offset="1" stop-color="#8d3c7c"/></linearGradient>
+    <linearGradient id="road" x2="0" y2="1"><stop stop-color="#352348"/><stop offset="1" stop-color="#10101d"/></linearGradient>
+  </defs>
+  <path fill="url(#night)" d="M0 0h600v900H0z"/>
+  <path stroke="#f5d477" stroke-opacity=".6" stroke-width="4" d="M62 145h475M28 202h260M330 255h245"/>
+  <path stroke="#e86c92" stroke-width="5" d="M56 185h112M401 159h144M104 250h84"/>
+  <path fill="#21172e" d="M0 425h600v475H0z"/>
+  <path fill="url(#road)" d="m162 425 276 0 214 475H0z"/>
+  <path stroke="#e7c879" stroke-opacity=".8" stroke-width="5" d="m226 475-96 425m245-425 96 425"/>
+  <path stroke="#f5d477" stroke-width="8" stroke-dasharray="55 48" d="M299 515v330"/>
+  <path fill="url(#car)" d="m92 565 70-26 82-105q14-18 37-18h87q26 0 42 21l61 82 44 20 24 48-15 93H88l-17-52z"/>
+  <path fill="#251a38" d="m269 443-73 93h249l-70-91q-8-10-24-10h-57q-15 0-25 8"/>
+  <path fill="#e9dcb8" d="m102 588 57-21-9 38-54 12zm410-1-45-21 7 39 48 10z"/>
+  <circle cx="164" cy="686" r="42" fill="#17131f" stroke="#d6bd82" stroke-width="9"/><circle cx="446" cy="686" r="42" fill="#17131f" stroke="#d6bd82" stroke-width="9"/>
+  <path stroke="#e87991" stroke-width="8" d="M60 775h108m264 0h110"/>
+</svg>

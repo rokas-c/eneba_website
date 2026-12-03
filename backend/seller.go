@@ -59,7 +59,7 @@ func sellerListingsHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-func createSellerListingHandler(db *sql.DB) http.HandlerFunc {
+func createSellerListingHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := requireKeySeller(w, r, db)
 		if !ok {
@@ -91,6 +91,15 @@ func createSellerListingHandler(db *sql.DB) http.HandlerFunc {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "each key must be 2000 characters or fewer"})
 				return
 			}
+		}
+		encryptedKeys := make([]string, len(keys))
+		for i, key := range keys {
+			encrypted, err := keyCipher.encrypt(key)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not protect listing inventory"})
+				return
+			}
+			encryptedKeys[i] = encrypted
 		}
 		var listing sellerListing
 		var productSlug string
@@ -129,8 +138,8 @@ func createSellerListingHandler(db *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save listing"})
 			return
 		}
-		for _, key := range keys {
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO offer_inventory (offer_id, key_code) VALUES ($1, $2)`, listing.ID, key); err != nil {
+		for _, key := range encryptedKeys {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO offer_inventory (offer_id, key_code, key_encrypted) VALUES ($1, $2, TRUE)`, listing.ID, key); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save listing inventory"})
 				return
 			}
@@ -244,7 +253,7 @@ func sellerSalesHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		rows, err := db.QueryContext(r.Context(), `SELECT oi.order_id, oi.product_name, oi.platform, oi.region, oi.price, oi.currency, o.created_at
-			FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.seller = $1 ORDER BY o.created_at DESC`, user.Email)
+			FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.seller = $1 AND o.order_status='completed' ORDER BY o.created_at DESC`, user.Email)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load your sales"})
 			return

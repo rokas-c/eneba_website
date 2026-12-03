@@ -19,6 +19,7 @@ type wishlistEntry struct {
 	Platform             string           `json:"platform"`
 	Region               string           `json:"region"`
 	Cover                string           `json:"cover"`
+	ImageURL             string           `json:"imageUrl"`
 	Price                float64          `json:"price"`
 	Currency             string           `json:"currency"`
 	Available            bool             `json:"available"`
@@ -40,7 +41,7 @@ func wishlistHandler(db *sql.DB) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		rows, err := db.QueryContext(r.Context(), `SELECT wi.id,p.slug,p.name,p.platform,p.region,p.cover,
+		rows, err := db.QueryContext(r.Context(), `SELECT wi.id,p.slug,p.name,p.platform,p.region,p.cover,p.image_url,
 			COALESCE((SELECT MIN(o.price) FROM offers o WHERE o.product_slug=p.slug),p.price),
 			COALESCE((SELECT o.currency FROM offers o WHERE o.product_slug=p.slug ORDER BY o.price LIMIT 1),p.currency),
 			EXISTS(SELECT 1 FROM offers o WHERE o.product_slug=p.slug),wi.target_price,wi.notify_on_price_drop,wi.notify_on_availability,wi.added_at,
@@ -63,7 +64,7 @@ func wishlistHandler(db *sql.DB) http.HandlerFunc {
 			var item wishlistEntry
 			var previous, low, high, average sql.NullFloat64
 			var historyJSON, offersJSON []byte
-			if err := rows.Scan(&item.ID, &item.Slug, &item.Name, &item.Platform, &item.Region, &item.Cover, &item.Price, &item.Currency, &item.Available, &item.TargetPrice, &item.NotifyOnPriceDrop, &item.NotifyOnAvailability, &item.AddedAt, &previous, &low, &high, &average, &historyJSON, &offersJSON); err != nil {
+			if err := rows.Scan(&item.ID, &item.Slug, &item.Name, &item.Platform, &item.Region, &item.Cover, &item.ImageURL, &item.Price, &item.Currency, &item.Available, &item.TargetPrice, &item.NotifyOnPriceDrop, &item.NotifyOnAvailability, &item.AddedAt, &previous, &low, &high, &average, &historyJSON, &offersJSON); err != nil {
 				writeJSON(w, 500, map[string]string{"error": "could not load wishlist"})
 				return
 			}

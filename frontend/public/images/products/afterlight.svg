@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none">
+  <defs>
+    <linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#402743"/><stop offset=".44" stop-color="#b85e69"/><stop offset=".78" stop-color="#e3a06b"/><stop offset="1" stop-color="#f2d39a"/></linearGradient>
+    <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#f5e1a3"/><stop offset=".5" stop-color="#b9d1c1"/><stop offset="1" stop-color="#697aa0"/></linearGradient>
+  </defs>
+  <path fill="url(#sunset)" d="M0 0h600v900H0z"/><circle cx="305" cy="376" r="119" fill="#f7dda1" opacity=".92"/>
+  <path fill="#5a3c54" d="M0 542q85-57 167 0 73-82 144 0 77-67 148 0 75-71 141-2v360H0z"/><path fill="#362c48" d="M0 674q83-50 165 0 73-68 146 0 79-75 154 0 65-48 135-1v227H0z"/>
+  <path fill="#d1b078" d="m218 565 77-124 78 124-78 133z"/><path fill="url(#glass)" d="m295 441 78 124-78 133-77-133z"/><path stroke="#f7e9c0" stroke-width="5" d="m295 441 1 257m-77-133h155"/>
+  <path fill="#1e2339" d="m126 729 69-72 63 72v75H126zm221 12 61-98 66 98v64H347z"/>
+  <path fill="#e8cc8f" d="M151 750h26v29h-26zm58 0h26v29h-26zm163 8h25v28h-25zm53 0h25v28h-25z"/>
+  <path stroke="#f3d9a0" stroke-width="4" d="M54 473h76m336-64h82M94 348h58m291 160h63"/>
+  <g fill="#f6e4b7"><circle cx="106" cy="540" r="3"/><circle cx="470" cy="576" r="4"/><circle cx="169" cy="286" r="3"/><circle cx="444" cy="290" r="3"/></g>
+</svg>

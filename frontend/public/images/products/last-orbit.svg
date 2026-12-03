@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0.8" y2="1"><stop stop-color="#17102d"/><stop offset=".58" stop-color="#493164"/><stop offset="1" stop-color="#d29b66"/></linearGradient>
+    <radialGradient id="planet"><stop stop-color="#f2d69a"/><stop offset=".58" stop-color="#bd785d"/><stop offset="1" stop-color="#603f64"/></radialGradient>
+    <linearGradient id="ring"><stop stop-color="#e8cb8d" stop-opacity="0"/><stop offset=".48" stop-color="#f0d7a1"/><stop offset="1" stop-color="#e8cb8d" stop-opacity="0"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h600v900H0z"/>
+  <g fill="#f7e9c2" opacity=".8"><circle cx="76" cy="110" r="2"/><circle cx="452" cy="120" r="3"/><circle cx="520" cy="280" r="2"/><circle cx="150" cy="310" r="2"/><circle cx="85" cy="470" r="3"/><circle cx="490" cy="570" r="2"/><circle cx="360" cy="80" r="1.5"/><circle cx="287" cy="235" r="2"/></g>
+  <circle cx="375" cy="365" r="185" fill="url(#planet)"/>
+  <ellipse cx="375" cy="365" rx="268" ry="70" stroke="url(#ring)" stroke-width="18" transform="rotate(-20 375 365)"/>
+  <path fill="#20152f" d="M0 640 128 544l94 73 125-128 100 104 73-64 80 61v310H0z"/>
+  <path fill="#382342" d="m0 733 145-87 106 88 122-92 115 79 112-66v245H0z"/>
+  <path fill="#d5b984" d="m249 526 35-82 21 8 22-34 21 43 34 15-61 66z"/>
+  <path fill="#34233e" d="m260 519 51-45 38 11 22 31-39 16-36-14-36 24z"/>
+  <path stroke="#f2d69a" stroke-width="5" d="m304 466 24-37 18 39M289 486l26-13 31 16"/>
+</svg>

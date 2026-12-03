@@ -9,11 +9,15 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -38,6 +42,7 @@ type Product struct {
 	Currency    string  `json:"currency"`
 	Cover       string  `json:"cover"`
 	Description string  `json:"description"`
+	ImageURL    string  `json:"imageUrl"`
 	Offers      []Offer `json:"offers"`
 }
 
@@ -95,7 +100,7 @@ type Order struct {
 
 var sampleProducts = []Product{
 	{
-		Slug: "last-orbit", Name: "The Last Orbit", Category: "Adventure", Platform: "PC", Region: "Global", Price: 12.49, Currency: "EUR", Cover: "violet",
+		Slug: "last-orbit", Name: "The Last Orbit", Category: "Adventure", Platform: "PC", Region: "Global", Price: 12.49, Currency: "EUR", Cover: "violet", ImageURL: "/images/products/last-orbit.svg",
 		Description: "A sample adventure listing used to shape the marketplace product page.",
 		Offers: []Offer{
 			{ID: "orbit-1", Seller: "Northstar Keys", Price: 12.49, Currency: "EUR", Region: "Global", Delivery: "Instant delivery"},
@@ -103,7 +108,7 @@ var sampleProducts = []Product{
 		},
 	},
 	{
-		Slug: "neon-rally", Name: "Neon Rally", Category: "Racing", Platform: "PlayStation 5", Region: "EU", Price: 19.99, Currency: "EUR", Cover: "coral",
+		Slug: "neon-rally", Name: "Neon Rally", Category: "Racing", Platform: "PlayStation 5", Region: "EU", Price: 19.99, Currency: "EUR", Cover: "coral", ImageURL: "/images/products/neon-rally.svg",
 		Description: "A sample racing listing with placeholder regional offers for comparison.",
 		Offers: []Offer{
 			{ID: "rally-1", Seller: "Brightside Digital", Price: 19.99, Currency: "EUR", Region: "EU", Delivery: "Instant delivery"},
@@ -111,7 +116,7 @@ var sampleProducts = []Product{
 		},
 	},
 	{
-		Slug: "moss-and-moon", Name: "Moss & Moon", Category: "Indie", Platform: "Nintendo Switch", Region: "Global", Price: 8.75, Currency: "EUR", Cover: "mint",
+		Slug: "moss-and-moon", Name: "Moss & Moon", Category: "Indie", Platform: "Nintendo Switch", Region: "Global", Price: 8.75, Currency: "EUR", Cover: "mint", ImageURL: "/images/products/moss-and-moon.svg",
 		Description: "A sample indie listing for the placeholder digital game catalog.",
 		Offers: []Offer{
 			{ID: "moss-1", Seller: "Little Lantern", Price: 8.75, Currency: "EUR", Region: "Global", Delivery: "Instant delivery"},
@@ -119,7 +124,7 @@ var sampleProducts = []Product{
 		},
 	},
 	{
-		Slug: "pixel-bistro", Name: "Pixel Bistro", Category: "Simulation", Platform: "PC", Region: "EU", Price: 14.20, Currency: "EUR", Cover: "gold",
+		Slug: "pixel-bistro", Name: "Pixel Bistro", Category: "Simulation", Platform: "PC", Region: "EU", Price: 14.20, Currency: "EUR", Cover: "gold", ImageURL: "/images/products/pixel-bistro.svg",
 		Description: "A sample simulation listing. Seller offers are temporary demo data.",
 		Offers: []Offer{
 			{ID: "bistro-1", Seller: "Key Corner", Price: 14.20, Currency: "EUR", Region: "EU", Delivery: "Instant delivery"},
@@ -127,7 +132,7 @@ var sampleProducts = []Product{
 		},
 	},
 	{
-		Slug: "echoes-of-aether", Name: "Echoes of Aether", Category: "Role-playing", Platform: "Xbox Series X|S", Region: "Global", Price: 26.00, Currency: "EUR", Cover: "blue",
+		Slug: "echoes-of-aether", Name: "Echoes of Aether", Category: "Role-playing", Platform: "Xbox Series X|S", Region: "Global", Price: 26.00, Currency: "EUR", Cover: "blue", ImageURL: "/images/products/echoes-of-aether.svg",
 		Description: "A sample role-playing listing with two fictional seller offers.",
 		Offers: []Offer{
 			{ID: "echoes-1", Seller: "Brightside Digital", Price: 26.00, Currency: "EUR", Region: "Global", Delivery: "Instant delivery"},
@@ -135,7 +140,7 @@ var sampleProducts = []Product{
 		},
 	},
 	{
-		Slug: "afterlight", Name: "Afterlight", Category: "Puzzle", Platform: "PC", Region: "Global", Price: 5.99, Currency: "EUR", Cover: "pink",
+		Slug: "afterlight", Name: "Afterlight", Category: "Puzzle", Platform: "PC", Region: "Global", Price: 5.99, Currency: "EUR", Cover: "pink", ImageURL: "/images/products/afterlight.svg",
 		Description: "A sample puzzle listing for early product page and offer layout work.",
 		Offers: []Offer{
 			{ID: "afterlight-1", Seller: "Pixel Harbor", Price: 5.99, Currency: "EUR", Region: "Global", Delivery: "Instant delivery"},
@@ -145,6 +150,11 @@ var sampleProducts = []Product{
 }
 
 func main() {
+	trustRenderProxy = strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_RENDER_PROXY")), "true")
+	keyCipher, err := newKeyCipher(os.Getenv("KEY_ENCRYPTION_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		log.Fatal("DATABASE_URL is required")
@@ -165,6 +175,12 @@ func main() {
 	}
 	if err := migrateDatabase(ctx, db); err != nil {
 		log.Fatalf("apply database schema: %v", err)
+	}
+	if err := migrateLegacyOfferKeys(ctx, db, keyCipher); err != nil {
+		log.Fatalf("migrate legacy offer keys: %v", err)
+	}
+	if err := migrateStoredKeys(ctx, db, keyCipher); err != nil {
+		log.Fatalf("encrypt stored keys: %v", err)
 	}
 	if err := seedProducts(ctx, db, sampleProducts); err != nil {
 		log.Fatalf("seed sample products: %v", err)
@@ -189,13 +205,14 @@ func main() {
 	mux.HandleFunc("POST /api/auth/logout", logoutHandler(db))
 	mux.HandleFunc("GET /api/auth/me", currentUserHandler(db))
 	mux.HandleFunc("GET /api/seller/listings", sellerListingsHandler(db))
-	mux.HandleFunc("POST /api/seller/listings", createSellerListingHandler(db))
+	mux.HandleFunc("POST /api/seller/listings", createSellerListingHandler(db, keyCipher))
 	mux.HandleFunc("PATCH /api/seller/listings/{id}", updateSellerListingHandler(db))
 	mux.HandleFunc("DELETE /api/seller/listings/{id}", deleteSellerListingHandler(db))
 	mux.HandleFunc("GET /api/seller/sales", sellerSalesHandler(db))
 	mux.HandleFunc("GET /api/wallet", walletHandler(db))
 	mux.HandleFunc("POST /api/wallet/deposit", demoDepositHandler(db))
 	mux.HandleFunc("GET /api/account/activity", accountActivityHandler(db))
+	mux.HandleFunc("GET /api/account/orders/{id}", accountOrderHandler(db, keyCipher))
 	mux.HandleFunc("GET /api/wishlist", wishlistHandler(db))
 	mux.HandleFunc("POST /api/wishlist/items", addWishlistItemHandler(db))
 	mux.HandleFunc("PATCH /api/wishlist/items/{id}", updateWishlistItemHandler(db))
@@ -230,12 +247,51 @@ func main() {
 	mux.HandleFunc("GET /api/admin/jobs/{id}", adminJobDetailsHandler(db))
 	mux.HandleFunc("POST /api/admin/jobs/{id}/retry", retryAdminJobHandler(db))
 	mux.HandleFunc("POST /api/admin/jobs/{id}/cancel", cancelAdminJobHandler(db))
+	mux.HandleFunc("GET /api/products/filters", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.QueryContext(r.Context(), `SELECT DISTINCT platform,region FROM products WHERE moderation_status='approved' ORDER BY platform,region`)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load product filters"})
+			return
+		}
+		platformSet, regionSet := map[string]bool{}, map[string]bool{}
+		for rows.Next() {
+			var platform, region string
+			if err := rows.Scan(&platform, &region); err != nil {
+				rows.Close()
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load product filters"})
+				return
+			}
+			platformSet[platform], regionSet[region] = true, true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load product filters"})
+			return
+		}
+		rows.Close()
+		platforms, regions := make([]string, 0, len(platformSet)), make([]string, 0, len(regionSet))
+		for platform := range platformSet {
+			platforms = append(platforms, platform)
+		}
+		for region := range regionSet {
+			regions = append(regions, region)
+		}
+		sort.Strings(platforms)
+		sort.Strings(regions)
+		writeJSON(w, http.StatusOK, map[string][]string{"platforms": platforms, "regions": regions})
+	})
 	mux.HandleFunc("GET /api/products", func(w http.ResponseWriter, r *http.Request) {
-		items, err := loadProducts(r.Context(), db)
+		options, err := productListOptions(r, false)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		items, total, err := queryProducts(r.Context(), db, "", options)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load products"})
 			return
 		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		writeJSON(w, http.StatusOK, items)
 	})
 	mux.HandleFunc("GET /api/homepage", func(w http.ResponseWriter, r *http.Request) {
@@ -258,22 +314,9 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, product)
 	})
-	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
-		query := strings.TrimSpace(r.URL.Query().Get("q"))
-		if len(query) > 100 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "search query is too long"})
-			return
-		}
-		recordSearchQuery(r.Context(), db, query)
-		items, err := loadProducts(r.Context(), db)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not search products"})
-			return
-		}
-		writeJSON(w, http.StatusOK, searchProducts(items, query))
-	})
+	mux.HandleFunc("GET /api/search", productSearchHandler(db, true))
 	mux.HandleFunc("GET /api/search/suggestions", searchSuggestionsHandler(db))
-	mux.HandleFunc("POST /api/checkout", checkoutHandler(db))
+	mux.HandleFunc("POST /api/checkout", checkoutHandler(db, keyCipher))
 	mux.Handle("/api", http.NotFoundHandler())
 	mux.Handle("/api/", http.NotFoundHandler())
 
@@ -287,8 +330,18 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	server := newHTTPServer(":"+port, mux)
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		log.Fatalf("listen on %s: %v", server.Addr, err)
+	}
+	shutdownSignals := make(chan os.Signal, 1)
+	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(shutdownSignals)
 	log.Printf("API listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	if err := serveHTTP(server, listener, shutdownSignals); err != nil {
+		log.Fatalf("HTTP server: %v", err)
+	}
 }
 
 func frontendHandler(directory string) http.Handler {
@@ -325,93 +378,7 @@ func serveFrontendIndex(w http.ResponseWriter, files fs.FS) {
 	_, _ = w.Write(index)
 }
 
-func searchProducts(products []Product, query string) []Product {
-	terms := strings.Fields(strings.ToLower(query))
-	if len(terms) == 0 {
-		return []Product{}
-	}
-
-	type result struct {
-		product Product
-		score   int
-	}
-	results := make([]result, 0)
-	for _, product := range products {
-		fields := strings.Fields(strings.ToLower(strings.Join([]string{product.Name, product.Category, product.Platform}, " ")))
-		score := 0
-		matchedAll := true
-		for _, term := range terms {
-			matched := false
-			for _, field := range fields {
-				if strings.Contains(field, term) {
-					score++
-					matched = true
-					break
-				}
-				if len([]rune(term)) >= 4 && editDistanceAtMostOne(term, field) {
-					score += 2
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				matchedAll = false
-				break
-			}
-		}
-		if matchedAll {
-			results = append(results, result{product: product, score: score})
-		}
-	}
-
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].score == results[j].score {
-			return results[i].product.Name < results[j].product.Name
-		}
-		return results[i].score < results[j].score
-	})
-
-	matches := make([]Product, 0, len(results))
-	for _, result := range results {
-		matches = append(matches, result.product)
-	}
-	return matches
-}
-
-func editDistanceAtMostOne(a, b string) bool {
-	left, right := []rune(a), []rune(b)
-	if diff := len(left) - len(right); diff < -1 || diff > 1 {
-		return false
-	}
-
-	i, j, edits := 0, 0, 0
-	for i < len(left) && j < len(right) {
-		if left[i] == right[j] {
-			i++
-			j++
-			continue
-		}
-		edits++
-		if edits > 1 {
-			return false
-		}
-		switch {
-		case len(left) == len(right):
-			i++
-			j++
-		case len(left) > len(right):
-			i++
-		default:
-			j++
-		}
-	}
-	if i < len(left) || j < len(right) {
-		edits++
-	}
-	return edits <= 1
-}
-
-func checkoutHandler(db *sql.DB) http.HandlerFunc {
+func checkoutHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, err := userFromRequest(r.Context(), db, r)
 		if err != nil {
@@ -474,6 +441,10 @@ func checkoutHandler(db *sql.DB) http.HandlerFunc {
 				}
 				return
 			}
+			if current.sellerID.Valid && current.sellerID.Int64 == user.ID {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "you cannot purchase your own listing"})
+				return
+			}
 			order.Total += current.item.Price
 			purchases = append(purchases, current)
 		}
@@ -500,14 +471,21 @@ func checkoutHandler(db *sql.DB) http.HandlerFunc {
 			item := current.item
 			if current.sellerID.Valid {
 				var inventoryID int64
-				if err := tx.QueryRowContext(r.Context(), `SELECT id, key_code FROM offer_inventory
+				var encrypted bool
+				var storedKey string
+				if err := tx.QueryRowContext(r.Context(), `SELECT id, key_code, key_encrypted FROM offer_inventory
 					WHERE offer_id = $1 AND sold_order_id IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, current.line.OfferID).
-					Scan(&inventoryID, &item.Key); err != nil {
+					Scan(&inventoryID, &storedKey, &encrypted); err != nil {
 					if errors.Is(err, sql.ErrNoRows) {
 						writeJSON(w, http.StatusConflict, map[string]string{"error": "this listing has sold out; refresh your cart"})
 					} else {
 						writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not reserve the listed key"})
 					}
+					return
+				}
+				item.Key, err = keyCipher.decrypt(storedKey, encrypted)
+				if err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not read the listed key"})
 					return
 				}
 				if _, err := tx.ExecContext(r.Context(), `UPDATE offer_inventory SET sold_order_id = $1 WHERE id = $2`, order.OrderID, inventoryID); err != nil {
@@ -550,8 +528,13 @@ func checkoutHandler(db *sql.DB) http.HandlerFunc {
 				item.Key = "DEMO-" + key
 			}
 			order.Items = append(order.Items, item)
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO order_items (order_id, product_slug, product_name, platform, seller, region, price, currency, demo_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, order.OrderID, current.line.ProductSlug, item.ProductName, item.Platform, item.Seller, item.Region, item.Price, item.Currency, item.Key); err != nil {
+			storedKey, err := keyCipher.encrypt(item.Key)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not protect the purchased key"})
+				return
+			}
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO order_items (order_id, product_slug, product_name, platform, seller, region, price, currency, demo_key, key_encrypted)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)`, order.OrderID, current.line.ProductSlug, item.ProductName, item.Platform, item.Seller, item.Region, item.Price, item.Currency, storedKey); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save order items"})
 				return
 			}
@@ -564,6 +547,7 @@ func checkoutHandler(db *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not finish demo order"})
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, order)
 	}
 }

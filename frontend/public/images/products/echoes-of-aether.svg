@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#354b78"/><stop offset=".54" stop-color="#82a2a0"/><stop offset="1" stop-color="#e2b778"/></linearGradient>
+    <linearGradient id="island" x2="0" y2="1"><stop stop-color="#627c65"/><stop offset="1" stop-color="#263c46"/></linearGradient>
+    <radialGradient id="crystal"><stop stop-color="#fff2bd"/><stop offset=".35" stop-color="#d7ce9a"/><stop offset="1" stop-color="#7aa6a4"/></radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h600v900H0z"/><circle cx="444" cy="214" r="76" fill="#f1d99f" opacity=".9"/>
+  <path fill="#a9b5a7" d="M0 484q85-85 177 0 93-107 189 0 115-100 234-2v137H0z" opacity=".76"/>
+  <path fill="#d6c6a4" d="M0 565q96-71 190 0 89-91 177 0 108-73 233-2v98H0z" opacity=".74"/>
+  <path fill="url(#island)" d="M75 484q93-153 224-122 126-37 221 112-51 49-104 75l-74 218-88-104-61 151-58-222q-45-43-60-108"/>
+  <path fill="#78906d" d="M167 456q69-83 141-58 94-45 158 45-81-12-123 40-84-27-176 14z"/>
+  <path fill="url(#crystal)" d="m294 354 32-142 47 115 53-64-39 131z"/><path stroke="#f7e8b3" stroke-width="5" d="m326 212 1 152m45-37-15-39"/>
+  <path stroke="#d9ca94" stroke-width="8" d="M142 493q28-91 56-100m252 57q28-90 60-97M245 428q-10-71 14-99"/>
+  <g fill="#f1d99f"><circle cx="127" cy="381" r="5"/><circle cx="500" cy="350" r="4"/><circle cx="214" cy="289" r="3"/><circle cx="402" cy="462" r="5"/></g>
+  <path fill="#243747" d="M0 799q105-62 202-2 86-52 176 0 107-67 222 1v102H0z"/>
+</svg>

@@ -170,7 +170,7 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		}
 		var result = map[string]any{}
 		queries := map[string]string{
-			"revenue": `SELECT COALESCE(SUM(total),0) FROM orders WHERE order_status <> 'cancelled'`,
+			"revenue": `SELECT COALESCE(SUM(total),0) FROM orders WHERE order_status='completed'`,
 			"orders":  `SELECT COUNT(*) FROM orders`, "pendingOrders": `SELECT COUNT(*) FROM orders WHERE order_status='pending'`, "users": `SELECT COUNT(*) FROM users`,
 			"sellers":  `SELECT COUNT(*) FROM users WHERE role='key_seller' AND account_status='active'`,
 			"products": `SELECT COUNT(*) FROM products`, "pendingRefunds": `SELECT COUNT(*) FROM refund_requests WHERE status='pending'`,
@@ -188,11 +188,11 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		var chartQuery string
 		switch period {
 		case "weekly":
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('week',CURRENT_DATE)::date - INTERVAL '11 weeks',DATE_TRUNC('week',CURRENT_DATE)::date,INTERVAL '1 week') day LEFT JOIN orders ON DATE_TRUNC('week',orders.created_at)=day AND order_status <> 'cancelled' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('week',CURRENT_DATE)::date - INTERVAL '11 weeks',DATE_TRUNC('week',CURRENT_DATE)::date,INTERVAL '1 week') day LEFT JOIN orders ON DATE_TRUNC('week',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
 		case "monthly":
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('month',CURRENT_DATE)::date - INTERVAL '11 months',DATE_TRUNC('month',CURRENT_DATE)::date,INTERVAL '1 month') day LEFT JOIN orders ON DATE_TRUNC('month',orders.created_at)=day AND order_status <> 'cancelled' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('month',CURRENT_DATE)::date - INTERVAL '11 months',DATE_TRUNC('month',CURRENT_DATE)::date,INTERVAL '1 month') day LEFT JOIN orders ON DATE_TRUNC('month',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
 		default:
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(CURRENT_DATE - 6,CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN orders ON DATE(orders.created_at)=DATE(day) AND order_status <> 'cancelled' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(CURRENT_DATE - 6,CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN orders ON DATE(orders.created_at)=DATE(day) AND order_status='completed' GROUP BY day ORDER BY day`
 			period = "daily"
 		}
 		rows, err := db.QueryContext(r.Context(), chartQuery)
@@ -214,7 +214,7 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		lists := map[string]string{
 			"recentOrders":   `SELECT id,email,total,currency,order_status,created_at FROM orders ORDER BY created_at DESC LIMIT 5`,
 			"recentUsers":    `SELECT id,email,role,created_at FROM users ORDER BY created_at DESC LIMIT 5`,
-			"topProducts":    `SELECT product_name,COUNT(*) AS sales FROM order_items GROUP BY product_name ORDER BY sales DESC,product_name LIMIT 5`,
+			"topProducts":    `SELECT oi.product_name,COUNT(*) AS sales FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.order_status='completed' GROUP BY oi.product_name ORDER BY sales DESC,oi.product_name LIMIT 5`,
 			"latestActivity": `SELECT action,entity_type,entity_id,created_at FROM admin_audit_logs ORDER BY created_at DESC LIMIT 5`,
 		}
 		for key, query := range lists {
@@ -455,15 +455,50 @@ func cancelAdminOrderHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		defer tx.Rollback()
-		res, err := tx.ExecContext(r.Context(), `UPDATE orders SET order_status='cancelled' WHERE id=$1 AND order_status='completed'`, id)
-		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": "could not cancel order"})
-			return
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
+		var buyerID int64
+		if err := tx.QueryRowContext(r.Context(), `SELECT user_id FROM orders WHERE id=$1 AND order_status='completed'`, id).Scan(&buyerID); err != nil {
 			writeJSON(w, 409, map[string]string{"error": "order was not found or cannot be cancelled"})
 			return
+		}
+		if err := reverseCompletedOrder(r.Context(), tx, id, buyerID, "cancelled"); err != nil {
+			if errors.Is(err, errSellerInsufficientFunds) {
+				writeJSON(w, 409, map[string]string{"error": "cannot cancel because a seller no longer has enough wallet balance to reverse the proceeds"})
+			} else if errors.Is(err, errOrderNotReversible) {
+				writeJSON(w, 409, map[string]string{"error": "order was not found or cannot be cancelled"})
+			} else {
+				writeJSON(w, 500, map[string]string{"error": "could not cancel order"})
+			}
+			return
+		}
+		refundRows, err := tx.QueryContext(r.Context(), `UPDATE refund_requests SET status='rejected',admin_note='Order cancelled by admin',resolved_by=$1,updated_at=NOW() WHERE order_id=$2 AND status='pending' RETURNING id`, admin.ID, id)
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": "could not update pending refund requests"})
+			return
+		}
+		refundIDs := make([]int64, 0)
+		for refundRows.Next() {
+			var refundID int64
+			if err := refundRows.Scan(&refundID); err != nil {
+				refundRows.Close()
+				writeJSON(w, 500, map[string]string{"error": "could not update pending refund requests"})
+				return
+			}
+			refundIDs = append(refundIDs, refundID)
+		}
+		if err := refundRows.Err(); err != nil {
+			refundRows.Close()
+			writeJSON(w, 500, map[string]string{"error": "could not update pending refund requests"})
+			return
+		}
+		if err := refundRows.Close(); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "could not update pending refund requests"})
+			return
+		}
+		for _, refundID := range refundIDs {
+			if err := enqueueJobTx(r.Context(), tx, jobRefundNotification, map[string]int64{"refundId": refundID}, 10, "refund:"+strconv.FormatInt(refundID, 10)+":rejected"); err != nil {
+				writeJSON(w, 500, map[string]string{"error": "could not queue refund notification"})
+				return
+			}
 		}
 		if err = auditAdmin(r.Context(), tx, admin, "order_cancelled", "order", id, "cancelled from admin dashboard"); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "could not record admin action"})
@@ -524,31 +559,22 @@ func updateAdminRefundHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		defer tx.Rollback()
-		var userID int64
-		var orderID string
-		err = tx.QueryRowContext(r.Context(), `UPDATE refund_requests SET status=$1,admin_note=$2,resolved_by=$3,updated_at=NOW() WHERE id=$4 AND status='pending' RETURNING user_id,order_id`, body.Status, strings.TrimSpace(body.Note), admin.ID, id).Scan(&userID, &orderID)
-		if errors.Is(err, sql.ErrNoRows) {
+		_, err = decideRefundTx(r.Context(), tx, id, admin.ID, body.Status, strings.TrimSpace(body.Note))
+		if errors.Is(err, errSellerInsufficientFunds) {
+			writeJSON(w, 409, map[string]string{"error": "cannot approve refund because a seller no longer has enough wallet balance to reverse the proceeds"})
+			return
+		}
+		if errors.Is(err, errOrderNotReversible) {
+			writeJSON(w, 409, map[string]string{"error": "order was not found or is no longer eligible for refund"})
+			return
+		}
+		if errors.Is(err, errRefundAlreadyResolved) {
 			writeJSON(w, 409, map[string]string{"error": "refund was not found or has already been resolved"})
 			return
 		}
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "could not update refund"})
 			return
-		}
-		if body.Status == "approved" {
-			var amount float64
-			if err = tx.QueryRowContext(r.Context(), `SELECT total FROM orders WHERE id=$1`, orderID).Scan(&amount); err != nil {
-				writeJSON(w, 500, map[string]string{"error": "could not load refund amount"})
-				return
-			}
-			if _, err = tx.ExecContext(r.Context(), `UPDATE users SET balance=balance+$1 WHERE id=$2`, amount, userID); err != nil {
-				writeJSON(w, 500, map[string]string{"error": "could not credit refund"})
-				return
-			}
-			if _, err = tx.ExecContext(r.Context(), `INSERT INTO wallet_transactions (user_id,kind,amount,order_id) VALUES ($1,'refund',$2,$3)`, userID, amount, orderID); err != nil {
-				writeJSON(w, 500, map[string]string{"error": "could not record refund credit"})
-				return
-			}
 		}
 		if err = auditAdmin(r.Context(), tx, admin, "refund_"+body.Status, "refund", strconv.FormatInt(id, 10), strings.TrimSpace(body.Note)); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "could not record admin action"})
