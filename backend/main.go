@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -272,6 +274,14 @@ func main() {
 	})
 	mux.HandleFunc("GET /api/search/suggestions", searchSuggestionsHandler(db))
 	mux.HandleFunc("POST /api/checkout", checkoutHandler(db))
+	mux.Handle("/api", http.NotFoundHandler())
+	mux.Handle("/api/", http.NotFoundHandler())
+
+	frontendDir := os.Getenv("FRONTEND_DIST_DIR")
+	if frontendDir == "" {
+		frontendDir = "../frontend/dist"
+	}
+	mux.Handle("/", frontendHandler(frontendDir))
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -279,6 +289,40 @@ func main() {
 	}
 	log.Printf("API listening on :%s", port)
 	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+
+func frontendHandler(directory string) http.Handler {
+	files := os.DirFS(directory)
+	fileServer := http.FileServer(http.FS(files))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" || name == "." {
+			serveFrontendIndex(w, files)
+			return
+		}
+		if fs.ValidPath(name) {
+			if info, err := fs.Stat(files, name); err == nil && !info.IsDir() {
+				r.URL.Path = "/" + name
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		if path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		serveFrontendIndex(w, files)
+	})
+}
+
+func serveFrontendIndex(w http.ResponseWriter, files fs.FS) {
+	index, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(index)
 }
 
 func searchProducts(products []Product, query string) []Product {

@@ -23,7 +23,10 @@ Make sure your local PostgreSQL server is running and create a database named `e
 
 If you prefer Docker instead of your local installation, start a separate PostgreSQL instance from the project directory:
 
-```sh
+```powershell
+$env:POSTGRES_DB = "eneba"
+$env:POSTGRES_USER = "eneba"
+$env:POSTGRES_PASSWORD = "choose-a-local-password"
 docker compose up -d postgres
 ```
 
@@ -37,6 +40,8 @@ $env:DATABASE_URL = "postgres://postgres:YOUR_PASSWORD@localhost:5432/eneba?sslm
 go run .
 ```
 
+If you started PostgreSQL with Docker Compose, use the same `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` values from the previous step in `DATABASE_URL` instead of the example `postgres` user.
+
 The API creates the schema and seeds the sample products and homepage blocks on startup.
 
 Terminal 2, install frontend dependencies once and start Vite:
@@ -48,6 +53,20 @@ pnpm dev
 ```
 
 Open the local URL printed by Vite. Its `/api` requests are proxied to the Go server on port 8080.
+
+## Deploy to Render with Docker
+
+This repository includes a root `Dockerfile` that builds the React frontend and Go API into one web service. The Go server serves the built frontend, its static assets, and the SPA routes from that service. PostgreSQL remains a separate managed database.
+
+1. Push the project to a GitHub repository.
+2. In Render, create a PostgreSQL database and a new **Web Service** connected to the repository.
+3. Choose **Docker** as the runtime and leave the Dockerfile path as `./Dockerfile` at the repository root.
+4. Add `DATABASE_URL` to the web service using the database's **internal** connection URL from Render. Keep it as a Render environment variable; do not put it in the Dockerfile or commit it to the repository.
+5. Deploy. Render supplies `PORT` to the container; the server listens on that value and defaults to `8080` for local runs.
+
+The service applies the PostgreSQL schema and seeds the sample products and homepage content during startup. The database is persistent across web-service redeployments. Use Render's internal database URL when both services are in the same region. Keep the database and application in the same region to use that private connection.
+
+To review the deployment, open the public `onrender.com` service URL and check `/api/health`. No payment provider or real charges are used by this demo.
 
 ## Current scope
 
@@ -95,7 +114,7 @@ WHERE email = LOWER('admin@example.com');
 
 Replace the example address with the registered account's email. `UPDATE 1` confirms the account was promoted. Refresh the site or sign in again to show the Admin panel link.
 
-For a short Render review deployment, set `DATABASE_URL` on the Go service to the Render Postgres internal connection URL. Render's free Postgres databases expire after 30 days, so export or upgrade the database if you need to keep its data beyond the review period.
+Render's free Postgres databases expire after 30 days, so export or upgrade the database if you need to keep its data beyond the review period.
 
 ## Before submission
 
