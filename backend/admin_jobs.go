@@ -47,9 +47,9 @@ func adminJobsHandler(db *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid job status"})
 			return
 		}
-		rows, err := db.QueryContext(r.Context(), `SELECT id,job_type,status,priority,attempt_count,max_attempts,created_at,started_at,completed_at,last_error
+		rows, err := db.QueryContext(r.Context(), `SELECT id,job_type,status,priority,attempt_count,max_attempts,created_at,started_at,completed_at,CASE WHEN last_error='' THEN '' ELSE 'Job failed.' END
 			FROM background_jobs WHERE ($1='' OR job_type ILIKE '%'||$1||'%') AND ($2='' OR status=$2)
-			AND ($3='' OR job_type ILIKE '%'||$3||'%' OR last_error ILIKE '%'||$3||'%')
+			AND ($3='' OR job_type ILIKE '%'||$3||'%')
 			ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5`, jobType, status, q, limit, offset)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load jobs"})
@@ -128,7 +128,7 @@ func adminJobDetailsHandler(db *sql.DB) http.HandlerFunc {
 		}
 		var job adminJob
 		var startedAt, completedAt sql.NullTime
-		err = db.QueryRowContext(r.Context(), `SELECT id,job_type,status,priority,attempt_count,max_attempts,created_at,started_at,completed_at,last_error
+		err = db.QueryRowContext(r.Context(), `SELECT id,job_type,status,priority,attempt_count,max_attempts,created_at,started_at,completed_at,CASE WHEN last_error='' THEN '' ELSE 'Job failed.' END
 			FROM background_jobs WHERE id=$1`, id).Scan(&job.ID, &job.Type, &job.Status, &job.Priority, &job.AttemptCount, &job.MaxAttempts, &job.CreatedAt, &startedAt, &completedAt, &job.LastError)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "job not found"})
@@ -144,7 +144,7 @@ func adminJobDetailsHandler(db *sql.DB) http.HandlerFunc {
 		if completedAt.Valid {
 			job.CompletedAt = &completedAt.Time
 		}
-		rows, err := db.QueryContext(r.Context(), `SELECT attempt,outcome,message,duration_ms,created_at FROM job_execution_logs WHERE job_id=$1 ORDER BY created_at DESC,id DESC`, id)
+		rows, err := db.QueryContext(r.Context(), `SELECT attempt,outcome,CASE WHEN message IN ('Job completed.', 'Admin requested a retry.', 'Admin cancelled the pending job.', 'Worker lease expired.') THEN message ELSE 'Job failed.' END,duration_ms,created_at FROM job_execution_logs WHERE job_id=$1 ORDER BY created_at DESC,id DESC`, id)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load job history"})
 			return

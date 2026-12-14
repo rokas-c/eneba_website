@@ -41,13 +41,14 @@ func productSearchHandler(db *sql.DB, isSearch bool) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		if isSearch {
-			recordSearchQuery(r.Context(), db, query)
-		}
 		products, total, err := queryProducts(r.Context(), db, query, options)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load products"})
 			return
+		}
+		// Count an approved result, never persist or publish the submitted search text.
+		if isSearch && options.Offset == 0 && len(products) > 0 {
+			recordSearchQuery(r.Context(), db, products[0].Name)
 		}
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		writeJSON(w, http.StatusOK, products)
@@ -136,7 +137,7 @@ func queryProducts(ctx context.Context, db *sql.DB, search string, options produ
 		WHERE `+where+`
 	)
 	SELECT f.slug,f.name,f.category,f.platform,f.region,f.effective_price,f.effective_currency,f.cover,f.description,f.image_url,
-		COALESCE((SELECT json_agg(json_build_object('id',o.id,'seller',o.seller,'price',o.price,'currency',o.currency,'region',o.region,'delivery',o.delivery) ORDER BY o.price,o.id) FROM offers o WHERE o.product_slug=f.slug),'[]'::json)
+		COALESCE((SELECT json_agg(json_build_object('id',o.id,'seller',o.seller,'price',o.price,'currency',o.currency,'region',o.region,'delivery',o.delivery) ORDER BY o.price,o.id) FROM public_offers o WHERE o.product_slug=f.slug),'[]'::json)
 	FROM filtered f ORDER BY `+order+` LIMIT `+limitArg+` OFFSET `+offsetArg, args...)
 	if err != nil {
 		return nil, 0, err
@@ -198,7 +199,7 @@ func allowSearchRequest(r *http.Request) bool {
 
 func recordSearchQuery(ctx context.Context, db *sql.DB, query string) {
 	query = strings.ToLower(strings.Join(strings.Fields(query), " "))
-	if len(query) < 2 || len(query) > 100 {
+	if len(query) < 2 || len(query) > 100 || strings.Contains(query, "@") {
 		return
 	}
 	_, _ = db.ExecContext(ctx, `INSERT INTO search_queries (query, search_count) VALUES ($1, 1)
@@ -234,7 +235,9 @@ func searchSuggestionsHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		popular := make([]string, 0, 5)
-		rows, err := db.QueryContext(r.Context(), `SELECT query FROM search_queries WHERE $1='' OR query ILIKE '%'||$1||'%' ORDER BY search_count DESC, updated_at DESC LIMIT 5`, query)
+		rows, err := db.QueryContext(r.Context(), `SELECT query FROM search_queries WHERE query NOT LIKE '%@%'
+            AND EXISTS (SELECT 1 FROM products p WHERE p.moderation_status='approved' AND lower(p.name)=search_queries.query)
+            AND ($1='' OR query ILIKE '%'||$1||'%') ORDER BY search_count DESC, updated_at DESC LIMIT 5`, query)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load popular searches"})
 			return

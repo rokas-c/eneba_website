@@ -1,7 +1,8 @@
+import { formatCents, moneyJSON, bounds, roundedRatio } from "./money";
 import { useEffect, useState } from "react";
 
-type Row = Record<string, string | number>;
-type Overview = { revenue: number; orders: number; pendingOrders: number; users: number; sellers: number; products: number; pendingRefunds: number; pendingProducts: number; revenueSeries: { date: string; revenue: number }[]; recentOrders: Row[]; recentUsers: Row[]; topProducts: Row[]; latestActivity: Row[] };
+type Row = Record<string, string | number | bigint>;
+type Overview = { revenue: bigint; orders: number; pendingOrders: number; users: number; sellers: number; products: number; pendingRefunds: number; pendingProducts: number; revenueSeries: { date: string; revenue: bigint }[]; recentOrders: Row[]; recentUsers: Row[]; topProducts: Row[]; latestActivity: Row[] };
 type JobStats = { processed: number; pending: number; running: number; failed: number; averageProcessingMs: number; recentCompleted: Row[] };
 
 const sections = [
@@ -10,7 +11,7 @@ const sections = [
   ["tickets", "Support tickets", "◉"], ["jobs", "Background jobs", "↻"], ["activity", "Audit log", "≡"],
 ];
 
-function money(value: unknown, currency = "EUR") { return new Intl.NumberFormat("en", { style: "currency", currency }).format(Number(value) || 0); }
+function money(value: unknown, currency = "EUR") { return typeof value === "bigint" ? formatCents(value, currency, "en") : "—"; }
 function date(value: unknown) { return value ? new Date(String(value)).toLocaleString() : "—"; }
 
 export default function AdminDashboard() {
@@ -33,7 +34,7 @@ export default function AdminDashboard() {
     setBusy(true); setError("");
     try {
       if (section === "overview") {
-        const response = await fetch(`/api/admin/overview?range=${range}`); const data = await response.json();
+        const response = await fetch(`/api/admin/overview?range=${range}`); const data = await moneyJSON(response);
         if (!response.ok) throw new Error(data.error || "Could not load overview"); setOverview(data);
       } else if (section === "jobs") {
         const params = new URLSearchParams({ q: search, limit: "25", offset: String(pageOffset), status: selected, type: jobType });
@@ -47,7 +48,7 @@ export default function AdminDashboard() {
         if (section === "users" && selected) params.set("role", selected);
         if (section === "sellers") params.set("role", "key_seller");
         if (section === "products" && selected) params.set("status", selected);
-        const response = await fetch(`/api/admin/${endpoint}?${params}`); const data = await response.json();
+        const response = await fetch(`/api/admin/${endpoint}?${params}`); const data = await moneyJSON(response);
         if (!response.ok) throw new Error(data.error || "Could not load records"); setRows(data); setHasMore(data.length === 25);
       }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load this section"); }
@@ -85,7 +86,7 @@ export default function AdminDashboard() {
       {notice && <p className="seller-notice admin-notice">{notice}</p>}{error && <div className="catalog-message catalog-message--error">{error}</div>}
       {section === "overview" && overview && <>
         <div className="admin-stat-grid">{[["Revenue",money(overview.revenue),"↗"],["Orders",overview.orders,"▤"],["Pending orders",overview.pendingOrders,"◷"],["Registered users",overview.users,"♙"],["Active sellers",overview.sellers,"♧"],["Products listed",overview.products,"▦"],["Pending refunds",overview.pendingRefunds,"↩"],["Awaiting approval",overview.pendingProducts,"◷"]].map(([label,value,icon])=><article className="admin-stat" key={String(label)}><span>{icon}</span><small>{label}</small><strong>{value}</strong></article>)}</div>
-        <article className="admin-panel admin-chart"><header><div><h2>Revenue</h2><p>{range === "daily" ? "Last 7 days" : range === "weekly" ? "Last 12 weeks" : "Last 12 months"} · EUR</p></div><select aria-label="Revenue chart range" value={range} onChange={event=>setRange(event.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></header><svg viewBox="0 0 700 180" preserveAspectRatio="none" role="img" aria-label={`${range} revenue chart`}><defs><linearGradient id="revenueFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#b5f23d" stopOpacity=".3"/><stop offset="1" stopColor="#b5f23d" stopOpacity="0"/></linearGradient></defs>{overview.revenueSeries.length>1&&(()=>{const max=Math.max(1,...overview.revenueSeries.map(p=>p.revenue));const pts=overview.revenueSeries.map((p,i)=>`${i*700/(overview.revenueSeries.length-1)},${165-p.revenue/max*145}`).join(" ");return <><polygon points={`0,180 ${pts} 700,180`} fill="url(#revenueFill)"/><polyline points={pts} fill="none" stroke="#b5f23d" strokeWidth="3" strokeLinejoin="round"/></>})()}</svg><div className="admin-chart-labels">{overview.revenueSeries.map(point=><span key={point.date}>{point.date.slice(5)}</span>)}</div></article>
+        <article className="admin-panel admin-chart"><header><div><h2>Revenue</h2><p>{range === "daily" ? "Last 7 days" : range === "weekly" ? "Last 12 weeks" : "Last 12 months"} · EUR</p></div><select aria-label="Revenue chart range" value={range} onChange={event=>setRange(event.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></header><svg viewBox="0 0 700 180" preserveAspectRatio="none" role="img" aria-label={`${range} revenue chart`}><defs><linearGradient id="revenueFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#b5f23d" stopOpacity=".3"/><stop offset="1" stopColor="#b5f23d" stopOpacity="0"/></linearGradient></defs>{overview.revenueSeries.length>1&&(()=>{const {max}=bounds(overview.revenueSeries.map(p=>p.revenue));const pts=overview.revenueSeries.map((p,i)=>`${i*700/(overview.revenueSeries.length-1)},${165n-roundedRatio(p.revenue,145n,max||1n)}`).join(" ");return <><polygon points={`0,180 ${pts} 700,180`} fill="url(#revenueFill)"/><polyline points={pts} fill="none" stroke="#b5f23d" strokeWidth="3" strokeLinejoin="round"/></>})()}</svg><div className="admin-chart-labels">{overview.revenueSeries.map(point=><span key={point.date}>{point.date.slice(5)}</span>)}</div></article>
         <div className="admin-shortcuts">{[["users","Manage users"],["products","Review products"],["orders","Recent orders"],["activity","View audit log"]].map(([id,label])=><a key={id} href={`/admin?view=${id}`}>{label}<span>→</span></a>)}</div>
         <div className="admin-overview-lists">{[["Recent orders",overview.recentOrders, (r:Row)=>`${r.id} · ${r.email}`, (r:Row)=>money(r.total,String(r.currency||"EUR"))], ["New users",overview.recentUsers,(r:Row)=>String(r.email),(r:Row)=>date(r.created_at)], ["Top products",overview.topProducts,(r:Row)=>String(r.product_name),(r:Row)=>`${r.sales} sales`], ["Latest activity",overview.latestActivity,(r:Row)=>`${r.action} · ${r.entity_type} ${r.entity_id}`,(r:Row)=>date(r.created_at)]].map(([title,list,left,right])=><article className="admin-panel admin-mini-list" key={String(title)}><h2>{String(title)}</h2>{(list as Row[]).length===0?<p>No recent activity.</p>:(list as Row[]).map((item,i)=><div key={i}><span>{(left as (r:Row)=>string)(item)}</span><small>{(right as (r:Row)=>string)(item)}</small></div>)}</article>)}</div>
       </>}

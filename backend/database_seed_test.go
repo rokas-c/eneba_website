@@ -53,10 +53,10 @@ func TestDemoSeedingAddsFreshContentAndIsRepeatable(t *testing.T) {
 	initializeDemoContent(t, db)
 	var productsAfter, offersAfter, blocksAfter, itemsAfter, blockProductsAfter int
 	for query, destination := range map[string]*int{
-		`SELECT COUNT(*) FROM products`: &productsAfter,
-		`SELECT COUNT(*) FROM offers`: &offersAfter,
-		`SELECT COUNT(*) FROM homepage_blocks`: &blocksAfter,
-		`SELECT COUNT(*) FROM homepage_block_items`: &itemsAfter,
+		`SELECT COUNT(*) FROM products`:                &productsAfter,
+		`SELECT COUNT(*) FROM offers`:                  &offersAfter,
+		`SELECT COUNT(*) FROM homepage_blocks`:         &blocksAfter,
+		`SELECT COUNT(*) FROM homepage_block_items`:    &itemsAfter,
 		`SELECT COUNT(*) FROM homepage_block_products`: &blockProductsAfter,
 	} {
 		if err := db.QueryRow(query).Scan(destination); err != nil {
@@ -101,21 +101,21 @@ func TestDemoSeedingPreservesExistingEditsAndUserContent(t *testing.T) {
 	initializeDemoContent(t, db)
 
 	var productName, imageURL, offerSeller, blockTitle, categoryTitle string
-	var productPrice, offerPrice float64
+	var productPrice, offerPrice Money
 	for query, target := range map[string]any{
-		`SELECT name FROM products WHERE slug='last-orbit'`: &productName,
-		`SELECT image_url FROM products WHERE slug='last-orbit'`: &imageURL,
-		`SELECT price FROM products WHERE slug='last-orbit'`: &productPrice,
-		`SELECT seller FROM offers WHERE id='orbit-1'`: &offerSeller,
-		`SELECT price FROM offers WHERE id='orbit-1'`: &offerPrice,
-		`SELECT title FROM homepage_blocks WHERE id='hero'`: &blockTitle,
+		`SELECT name FROM products WHERE slug='last-orbit'`:                                 &productName,
+		`SELECT image_url FROM products WHERE slug='last-orbit'`:                            &imageURL,
+		`SELECT price FROM products WHERE slug='last-orbit'`:                                &productPrice,
+		`SELECT seller FROM offers WHERE id='orbit-1'`:                                      &offerSeller,
+		`SELECT price FROM offers WHERE id='orbit-1'`:                                       &offerPrice,
+		`SELECT title FROM homepage_blocks WHERE id='hero'`:                                 &blockTitle,
 		`SELECT title FROM homepage_block_items WHERE block_id='categories' AND position=1`: &categoryTitle,
 	} {
 		if err := db.QueryRow(query).Scan(target); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if productName != "Edited sample" || imageURL != "/custom-art.svg" || productPrice != 42.25 || offerSeller != "Edited sample seller" || offerPrice != 43.50 || blockTitle != "Edited hero" || categoryTitle != "Edited category" {
+	if productName != "Edited sample" || imageURL != "/custom-art.svg" || productPrice != 4225 || offerSeller != "Edited sample seller" || offerPrice != 4350 || blockTitle != "Edited hero" || categoryTitle != "Edited category" {
 		t.Fatalf("seeding overwrote existing edits: product=%q image=%q productPrice=%v offer=%q offerPrice=%v hero=%q category=%q", productName, imageURL, productPrice, offerSeller, offerPrice, blockTitle, categoryTitle)
 	}
 	for _, query := range []string{

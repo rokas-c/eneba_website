@@ -4,27 +4,28 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 )
 
 type sellerListingRequest struct {
-	ProductSlug string  `json:"productSlug"`
-	Region      string  `json:"region"`
-	Price       float64 `json:"price"`
-	KeyCodes    string  `json:"keyCodes"`
+	ProductSlug string `json:"productSlug"`
+	Region      string `json:"region"`
+	Price       Money  `json:"price"`
+	KeyCodes    string `json:"keyCodes"`
 }
 
 type sellerListing struct {
-	ID       string  `json:"id"`
-	Product  string  `json:"product"`
-	Platform string  `json:"platform"`
-	Region   string  `json:"region"`
-	Price    float64 `json:"price"`
-	Currency string  `json:"currency"`
-	Delivery string  `json:"delivery"`
-	Quantity int     `json:"quantity"`
+	ID       string `json:"id"`
+	Product  string `json:"product"`
+	Platform string `json:"platform"`
+	Region   string `json:"region"`
+	Price    Money  `json:"price"`
+	Currency string `json:"currency"`
+	Delivery string `json:"delivery"`
+	Quantity int    `json:"quantity"`
 }
 
 func sellerListingsHandler(db *sql.DB) http.HandlerFunc {
@@ -69,7 +70,7 @@ func createSellerListingHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFu
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		var request sellerListingRequest
-		if err := decoder.Decode(&request); err != nil {
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid listing details"})
 			return
 		}
@@ -81,8 +82,8 @@ func createSellerListingHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFu
 				keys = append(keys, key)
 			}
 		}
-		if request.ProductSlug == "" || len(request.ProductSlug) > 100 || request.Region == "" || len(request.Region) > 40 ||
-			request.Price <= 0 || request.Price > 99999 || len(keys) == 0 || len(keys) > 500 {
+		if request.ProductSlug == "" || len(request.ProductSlug) > 100 || request.Region == "" || len(request.Region) > 40 || strings.Contains(request.Region, "@") ||
+			request.Price <= 0 || request.Price > 9_999_900 || len(keys) == 0 || len(keys) > 500 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a product, region, valid price, and between 1 and 500 keys (one per line)"})
 			return
 		}
@@ -132,8 +133,8 @@ func createSellerListingHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFu
 		defer tx.Rollback()
 		_, err = tx.ExecContext(r.Context(), `INSERT INTO offers
 			(id, product_slug, seller, price, currency, region, delivery, seller_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, listing.ID, productSlug, user.Email,
-			listing.Price, listing.Currency, listing.Region, listing.Delivery, user.ID)
+			VALUES ($1, $2, (SELECT seller_display_name FROM users WHERE id=$3), $4, $5, $6, $7, $3)`, listing.ID, productSlug, user.ID,
+			listing.Price, listing.Currency, listing.Region, listing.Delivery)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save listing"})
 			return
@@ -167,11 +168,11 @@ func updateSellerListingHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		var request struct {
-			Price float64 `json:"price"`
+			Price Money `json:"price"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&request) != nil || request.Price <= 0 || request.Price > 99999 {
+		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.Price <= 0 || request.Price > 9_999_900 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a valid price"})
 			return
 		}
@@ -243,7 +244,7 @@ func sellerSalesHandler(db *sql.DB) http.HandlerFunc {
 		Product  string    `json:"product"`
 		Platform string    `json:"platform"`
 		Region   string    `json:"region"`
-		Price    float64   `json:"price"`
+		Price    Money     `json:"price"`
 		Currency string    `json:"currency"`
 		SoldAt   time.Time `json:"soldAt"`
 	}
@@ -253,7 +254,7 @@ func sellerSalesHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		rows, err := db.QueryContext(r.Context(), `SELECT oi.order_id, oi.product_name, oi.platform, oi.region, oi.price, oi.currency, o.created_at
-			FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.seller = $1 AND o.order_status='completed' ORDER BY o.created_at DESC`, user.Email)
+			FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.seller_id = $1 AND o.order_status='completed' ORDER BY o.created_at DESC`, user.ID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load your sales"})
 			return

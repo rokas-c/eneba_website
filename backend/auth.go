@@ -26,10 +26,10 @@ const (
 )
 
 type Account struct {
-	ID      int64   `json:"id"`
-	Email   string  `json:"email"`
-	Role    string  `json:"role"`
-	Balance float64 `json:"balance"`
+	ID      int64  `json:"id"`
+	Email   string `json:"email"`
+	Role    string `json:"role"`
+	Balance Money  `json:"balance"`
 }
 
 type AuthResponse struct {

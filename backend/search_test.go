@@ -15,12 +15,12 @@ func TestDatabaseSearchFiltersSortsAndPaginates(t *testing.T) {
 	db := accountingTestDB(t)
 	for _, product := range []struct {
 		slug, name, platform, region string
-		price                        float64
+		price                        Money
 	}{
-		{"aether-echoes", "Aether Echoes", "PC", "EU", 18},
-		{"aether-arena", "Aether Arena", "PC", "EU", 12},
-		{"aether-north", "Aether North", "PC", "NA", 3},
-		{"other-game", "Other Game", "PC", "EU", 1},
+		{"aether-echoes", "Aether Echoes", "PC", "EU", 1800},
+		{"aether-arena", "Aether Arena", "PC", "EU", 1200},
+		{"aether-north", "Aether North", "PC", "NA", 300},
+		{"other-game", "Other Game", "PC", "EU", 100},
 	} {
 		if _, err := db.Exec(`INSERT INTO products(slug,name,category,platform,region,price,currency,cover,description) VALUES($1,$2,'Adventure',$3,$4,$5,'EUR','blue','test')`, product.slug, product.name, product.platform, product.region, product.price); err != nil {
 			t.Fatal(err)
@@ -35,7 +35,7 @@ func TestDatabaseSearchFiltersSortsAndPaginates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 2 || len(pageOne) != 1 || pageOne[0].Slug != "aether-echoes" || pageOne[0].Price != 5 || len(pageOne[0].Offers) != 2 {
+	if total != 2 || len(pageOne) != 1 || pageOne[0].Slug != "aether-echoes" || pageOne[0].Price != 500 || len(pageOne[0].Offers) != 2 {
 		t.Fatalf("filtered first page = %#v total=%d", pageOne, total)
 	}
 	options.Offset = 1
@@ -170,7 +170,7 @@ func TestSearchHistoryRetention(t *testing.T) {
 
 func TestSeededProductArtworkFlowsThroughProductQueries(t *testing.T) {
 	db := accountingTestDB(t)
-	product := Product{Slug: "artwork-demo", Name: "Artwork Demo", Category: "Adventure", Platform: "PC", Region: "Global", Price: 4, Currency: "EUR", Cover: "violet", Description: "demo", ImageURL: "/images/products/artwork-demo.svg", Offers: []Offer{}}
+	product := Product{Slug: "artwork-demo", Name: "Artwork Demo", Category: "Adventure", Platform: "PC", Region: "Global", Price: 400, Currency: "EUR", Cover: "violet", Description: "demo", ImageURL: "/images/products/artwork-demo.svg", Offers: []Offer{}}
 	if err := seedProducts(context.Background(), db, []Product{product}); err != nil {
 		t.Fatal(err)
 	}

@@ -12,9 +12,9 @@ A small React + TypeScript frontend and Go REST API for the internship assignmen
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
+- Node.js 22.18+ (including native TypeScript test support)
 - pnpm 9 or newer
-- Go 1.22 or newer
+- Go 1.27.5 or newer
 - PostgreSQL 16 or newer (local installation or Docker)
 
 ## Run locally
@@ -26,24 +26,24 @@ If you prefer Docker instead of your local installation, start a separate Postgr
 ```powershell
 $env:POSTGRES_DB = "eneba"
 $env:POSTGRES_USER = "eneba"
-$env:POSTGRES_PASSWORD = "choose-a-local-password"
+$env:POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "Enter POSTGRES_PASSWORD" -AsSecureString)).Password
 docker compose up -d postgres
 ```
 
 Open two terminals from the project directory.
 
-Terminal 1, start the API (PowerShell). Replace `YOUR_PASSWORD` with your local PostgreSQL password; this value is only set in this terminal and is not stored in the repository:
+Terminal 1, start the API in PowerShell. Use the masked prompts with a local database URL and local encryption key. See SECURITY.md before deployment.
 
 ```powershell
 cd backend
-$env:DATABASE_URL = "postgres://postgres:YOUR_PASSWORD@localhost:5432/eneba?sslmode=disable"
-$env:KEY_ENCRYPTION_KEY = "<base64-encoded-32-byte-secret>"
+$env:DATABASE_URL = [System.Net.NetworkCredential]::new("", (Read-Host "Enter DATABASE_URL" -AsSecureString)).Password
+$env:KEY_ENCRYPTION_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Enter KEY_ENCRYPTION_KEY" -AsSecureString)).Password
 go run .
 ```
 
 Generate `KEY_ENCRYPTION_KEY` once using a cryptographically secure random generator, encoded as standard Base64 for exactly 32 random bytes. Keep the same value across restarts and deployments; losing or changing it makes encrypted seller inventory and purchased keys unreadable. Set it as a local environment variable and as a secret environment variable on Render. Never commit it or put it in the Dockerfile. Existing plaintext inventory and order keys are encrypted transactionally during API startup before requests are served; startup stops if the secret is missing, malformed, or cannot decrypt existing encrypted keys.
 
-If you started PostgreSQL with Docker Compose, use the same `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` values from the previous step in `DATABASE_URL` instead of the example `postgres` user.
+If you started PostgreSQL with Docker Compose, use the same `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` values from the previous step in `DATABASE_URL` and percent-encode URL components.
 
 The API creates the schema and seeds the sample products and homepage blocks on startup.
 
@@ -125,4 +125,38 @@ Render's free Postgres databases expire after 30 days, so export or upgrade the 
 
 - Publish this repository and provide its GitHub URL.
 - Deploy the app and provide its public URL.
-- Save the full AI conversation history, including prompts and responses.
+- Export prompts and responses, redact all credentials and private data including screenshots and tool output, then review the sanitized copy before sharing. Never submit the raw export. Follow SECURITY.md for previously exposed secrets.
+
+## Checkout retries
+
+POST /api/checkout requires authentication and one Idempotency-Key header. Generate a fresh UUID per purchase and keep it for every retry of the same ordered cart and acknowledgement. Clients must retain it through timeouts, lost responses and ambiguous server errors. Never automatically switch to a new key on failure. Keys use 1 to 128 ASCII letters, digits, periods, underscores, colons or hyphens.
+
+A completed retry returns HTTP 200 with the original receipt and purchase-time balance. Refresh account state for the current balance. Changed payloads and reversed orders return 409. Missing or invalid keys return 400. Insufficient balance returns 402. A rolled-back transaction consumes neither funds nor the key. A distinct key represents another purchase. Existing orders without keys cannot be replayed.
+
+Apply backend/schema.sql before serving traffic if external migrations are enabled. Otherwise startup applies the migration. Drain old API instances and deploy the updated client and server together. Old servers ignore the header and old clients must refresh before purchasing. The new unique index can block writes during creation. Plan a maintenance window for large order tables.
+
+Checkout uses HTTPS or localhost, Web Locks, crypto.randomUUID and local storage to coordinate browser tabs and preserve pending attempts. After losing browser storage or switching devices, check account activity before trying another purchase. Pending keys are scoped to the buyer and ordered cart. Database protection persists while the order and user association exist.
+
+Run go test -count=1 -run TestCheckout ./... from backend with TEST_DATABASE_URL pointing only to a disposable PostgreSQL database with test in its name and permission to create schemas and pg_trgm. Without that setting integration cases skip.
+
+## Monetary values
+
+Go Money and frontend bigint values count cents. PostgreSQL already stores exact major units in NUMERIC(10,2). Keep those columns unchanged. No data rewrite, multiplication or rounding of historical rows is required. Existing rows up to 99,999,999.99 retain their original values. Do not send cent counts to the API or write them directly to SQL. PostgreSQL can round higher-precision direct writes, so other writers must enforce the same precision checks before insertion.
+
+Deploy this API with the updated frontend. Monetary response fields, including balances, totals, prices, wallet entries, price history and revenue, are now decimal strings such as "12.30" or null if unavailable. Counts, ratings and percentage changes remain numbers. External clients must consume these strings using exact decimal parsing. Clear stale frontend bundles and cached API responses during rollout.
+
+For inputs use a decimal string with one to eight whole digits and optionally one or two digits after the decimal point. Plain JSON numbers with the same spelling are accepted for older clients. Negative amounts, exponents, whitespace in strings, excess precision and overflow are rejected. Zero clears an alert threshold. Seller prices must be positive. Top-ups are limited to 5.00 through 500.00 EUR.
+
+Checkout charges EUR using locked server-side offers. Each cart entry is one unit. Totals and wallet movements are exact. Top-up bonuses, price averages and display currency conversions round once to the nearest cent, ties up. Display rates are fixed integer ratios of 100 EUR to 108 USD to 85 GBP. Conversion is for display only. Signed price changes round to one decimal percentage point, ties away from zero.
+
+Run go test -count=1 ./... in backend with the dedicated test database described above. Run node --experimental-strip-types --test money.test.mjs in frontend on Node 22.6 or newer with TypeScript stripping support.
+
+## Public seller identity
+
+The seller dashboard lets authenticated sellers and admins read and update their own public display name through GET and PATCH /api/seller/profile. The only profile field is displayName. Names are case-insensitively unique across accounts. Use 3–32 ASCII letters or digits with internal spaces, hyphens or underscores. Seller- is reserved for generated names. Avoid personal details.
+
+Catalog responses keep the seller field as a string. An account receives a random public alias independent of its private email. Current listings follow renames. Order items keep a snapshot and reference the seller by ID for notifications and sales history. Never use a display name as an account identifier.
+
+Before rollout back up the database, test the migration on a restored copy and drain old writers. The normal migration applies backend/schema.sql. For external migrations apply it before starting the new service. Allow time for the users table rewrite, uniqueness index and historical backfill. Verify the runtime role can read public_offers and lock offers through that view, including the UPDATE privilege needed for SELECT FOR UPDATE. Verify profile updates and checkout with the actual runtime role.
+
+Existing account-owned listings retain seller_id. Historical items are linked when the earlier email matches the credited seller on that order. Unmatched email labels are anonymized without guessing ownership. Reconcile unresolved historical sales against restricted pre-migration records. Existing fictional catalog brands remain intact. Clear cached catalog and search responses and restrict historical exports, logs and backups. Email-like searches are filtered from suggestions and conventional email addresses in review text are masked. Free-form content still needs moderation.

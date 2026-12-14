@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { localReturnPath } from "./returnPath";
+import { biggestDiscountFirst, compareCents, cents, decimal, formatCents, moneyJSON, bounds, roundedRatio } from "./money";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import AdminDashboard from "./AdminDashboard";
 
@@ -9,14 +11,14 @@ type AuthStatus = "checking" | "signed-in" | "signed-out" | "error";
 type Offer = {
   id: string;
   seller: string;
-  price: number;
+  price: bigint;
   currency: string;
   region: string;
   delivery: string;
 };
-type PricePoint = { price: number | null; lowestPrice: number | null; averagePrice: number | null; highestPrice: number | null; available: boolean; currency: string; recordedAt: string };
-type PriceStats = { observations: number; currentLowest: number | null; currentHighest: number | null; currentAverage: number | null; historicalLowest: number | null; historicalHighest: number | null; averageRecordedPrice: number | null; previousRecordedPrice: number | null; percentageChange: number | null };
-type ComparedOffer = Offer & { previousPrice: number | null; priceChangePercent: number | null; available: boolean; sellerRating: number | null };
+type PricePoint = { price: bigint | null; lowestPrice: bigint | null; averagePrice: bigint | null; highestPrice: bigint | null; available: boolean; currency: string; recordedAt: string };
+type PriceStats = { observations: number; currentLowest: bigint | null; currentHighest: bigint | null; currentAverage: bigint | null; historicalLowest: bigint | null; historicalHighest: bigint | null; averageRecordedPrice: bigint | null; previousRecordedPrice: bigint | null; percentageChange: number | null };
+type ComparedOffer = Offer & { previousPrice: bigint | null; priceChangePercent: number | null; available: boolean; sellerRating: number | null };
 type ProductReview = { id: number; reviewer: string; rating: number; title: string; body: string; createdAt: string };
 type EligibleReviewPurchase = { itemId: number; orderId: string; purchasedAt: string };
 type ProductReviewsResponse = { averageRating: number | null; reviewCount: number; reviews: ProductReview[]; eligiblePurchases: EligibleReviewPurchase[]; signedIn: boolean };
@@ -42,13 +44,18 @@ type Product = {
   category: string;
   platform: string;
   region: string;
-  price: number;
+  price: bigint;
   currency: string;
   cover: string;
   description: string;
   offers: Offer[];
   imageUrl?: string;
 };
+// Guard against responses cached before public names were introduced.
+function publicSeller(name: string) {
+  return name && !name.includes("@") ? name : "Seller";
+}
+
 type TopSeller = { name: string; offerCount: number; products: Product[] };
 
 type HomepageItem = { title: string; description: string; icon: string; href: string; theme: string };
@@ -70,17 +77,17 @@ type HomepageBlock = {
 };
 
 type CartLine = { productSlug: string; offerId: string };
-type OrderItem = { productName: string; platform: string; seller: string; region: string; price: number; currency: string; key: string };
-type Order = { orderId: string; email: string; total: number; currency: string; balance: number; items: OrderItem[] };
-type Account = { id: number; email: string; role: "buyer" | "key_seller" | "admin"; balance: number };
-type SellerListing = { id: string; product: string; platform: string; region: string; price: number; currency: string; delivery: string; quantity: number };
-type SellerSale = { orderId: string; product: string; platform: string; region: string; price: number; currency: string; soldAt: string };
-type WalletTransaction = { kind: string; amount: number; createdAt: string };
-type ActivityItem = { id: number; reportId?: number; productName: string; platform: string; seller: string; region: string; price: number; currency: string; reportStatus?: string; reportNote?: string };
-type ActivityOrder = { orderId: string; total: number; currency: string; status: string; createdAt: string; items: ActivityItem[] };
+type OrderItem = { productName: string; platform: string; seller: string; region: string; price: bigint; currency: string; key: string };
+type Order = { orderId: string; email: string; total: bigint; currency: string; balance: bigint; items: OrderItem[] };
+type Account = { id: number; email: string; role: "buyer" | "key_seller" | "admin"; balance: bigint };
+type SellerListing = { id: string; product: string; platform: string; region: string; price: bigint; currency: string; delivery: string; quantity: number };
+type SellerSale = { orderId: string; product: string; platform: string; region: string; price: bigint; currency: string; soldAt: string };
+type WalletTransaction = { kind: string; amount: bigint; createdAt: string };
+type ActivityItem = { id: number; reportId?: number; productName: string; platform: string; seller: string; region: string; price: bigint; currency: string; reportStatus?: string; reportNote?: string };
+type ActivityOrder = { orderId: string; total: bigint; currency: string; status: string; createdAt: string; items: ActivityItem[] };
 type RetrievedOrderKey = { id: number; productName: string; key: string };
-type AdminReport = { id: number; orderId: string; buyer: string; product: string; platform: string; seller: string; region: string; price: number; currency: string; issueType: string; message: string; status: string; adminNote: string; createdAt: string; updatedAt: string };
-type WishlistItem = { id: number; slug: string; name: string; platform: string; region: string; cover: string; imageUrl?: string; price: number; currency: string; available: boolean; targetPrice: number | null; notifyOnPriceDrop: boolean; notifyOnAvailability: boolean; addedAt: string; previousPrice: number | null; lowestPrice: number | null; highestPrice: number | null; averagePrice: number | null; history: { price: number; recordedAt: string }[]; offers: Offer[] };
+type AdminReport = { id: number; orderId: string; buyer: string; product: string; platform: string; seller: string; region: string; price: bigint; currency: string; issueType: string; message: string; status: string; adminNote: string; createdAt: string; updatedAt: string };
+type WishlistItem = { id: number; slug: string; name: string; platform: string; region: string; cover: string; imageUrl?: string; price: bigint; currency: string; available: boolean; targetPrice: bigint | null; notifyOnPriceDrop: boolean; notifyOnAvailability: boolean; addedAt: string; previousPrice: bigint | null; lowestPrice: bigint | null; highestPrice: bigint | null; averagePrice: bigint | null; history: { price: bigint; recordedAt: string }[]; offers: Offer[] };
 type SiteNotification = { id: number; kind: string; title: string; message: string; productSlug: string; isRead: boolean; createdAt: string };
 type SearchSuggestions = { products: Product[]; popular: string[] };
 
@@ -112,7 +119,7 @@ const ltLabels: Record<string, string> = {
   "Gaming eCards": "Žaidimų dovanų kortelės", "eGift Cards": "Dovanų kortelės", "E-money": "Elektroniniai pinigai", "Steam": "Steam", "PlayStation": "PlayStation", "Xbox": "Xbox", "Nintendo": "Nintendo",
   "Store & search": "Parduotuvė ir paieška", "Browse a focused catalog and find the right game.": "Naršykite katalogą ir raskite tinkamą žaidimą.", "Compare offers": "Palyginkite pasiūlymus", "Compare sellers, platforms, regions, and prices.": "Palyginkite pardavėjus, platformas, regionus ir kainas.", "Easy checkout": "Paprastas atsiskaitymas", "Complete a demo purchase and view your sample order.": "Atlikite bandomąjį pirkimą ir peržiūrėkite užsakymą.",
   "Browse digital game keys across the platforms in our sample catalog.": "Naršykite skaitmeninius žaidimų raktus iš mūsų katalogo.", "Software listings will appear here when they are added to the catalog.": "Programinės įrangos pasiūlymai bus rodomi, kai bus įtraukti į katalogą.", "Gift card listings will appear here when they are added to the catalog.": "Dovanų kortelių pasiūlymai bus rodomi, kai bus įtraukti į katalogą.", "Top-up listings will appear here when they are added to the catalog.": "Papildymų pasiūlymai bus rodomi, kai bus įtraukti į katalogą.", "Giveaway offers will appear here when a promotion is active.": "Dovanų pasiūlymai bus rodomi, kai vyks akcija.",
-  "A small sample catalog to shape the store experience.": "Nedidelis katalogas parduotuvės demonstracijai.", "THE MARKETPLACE": "PREKYVIETĖ", "All platforms": "Visos platformos", "All regions": "Visi regionai", "More filters can be added as the catalog grows.": "Plečiantis katalogui atsiras daugiau filtrų.", "No products match these filters.": "Pagal šiuos filtrus produktų nerasta.", "Browse games": "Naršyti žaidimus",
+  "Compare game keys by platform, region and price.": "Palyginkite žaidimų raktus pagal platformą, regioną ir kainą.", "THE MARKETPLACE": "PREKYVIETĖ", "All platforms": "Visos platformos", "All regions": "Visi regionai", "More filters can be added as the catalog grows.": "Plečiantis katalogui atsiras daugiau filtrų.", "No products match these filters.": "Pagal šiuos filtrus produktų nerasta.", "Browse games": "Naršyti žaidimus",
   "No software available yet.": "Programinės įrangos pasiūlymų dar nėra.", "No gift cards available yet.": "Dovanų kortelių pasiūlymų dar nėra.", "No top-ups available yet.": "Papildymų pasiūlymų dar nėra.", "No giveaway available yet.": "Šiuo metu dovanų akcijų nėra.", "No games available yet.": "Žaidimų pasiūlymų dar nėra.",
 };
 
@@ -127,13 +134,13 @@ function translate(label: string) {
   return readLocaleSettings().language === "lt" ? (ltLabels[label] || label) : label;
 }
 
-function formatPrice(amount: number, currency: string) {
+function formatPrice(amount: bigint, currency: string) {
   const preferences = readLocaleSettings();
-  const rates: Record<SiteCurrency, number> = { EUR: 1, USD: 1.08, GBP: 0.85 };
+  const rates: Record<SiteCurrency, bigint> = { EUR: 100n, USD: 108n, GBP: 85n };
   const sourceCurrency = currency in rates ? currency as SiteCurrency : "EUR";
-  const converted = amount / rates[sourceCurrency] * rates[preferences.currency];
+  const converted = roundedRatio(amount, rates[preferences.currency], rates[sourceCurrency]);
   const locale = preferences.language === "lt" ? "lt-LT" : preferences.currency === "GBP" ? "en-GB" : "en-US";
-  return new Intl.NumberFormat(locale, { style: "currency", currency: preferences.currency, maximumFractionDigits: 2 }).format(converted);
+  return formatCents(converted, preferences.currency, locale);
 }
 
 function getCart(): CartLine[] {
@@ -172,7 +179,37 @@ function useApiStatus(): ApiStatus {
   return status;
 }
 
-function SiteHeader({ isHome }: { isHome: boolean }) {
+const symbols: Record<string,string> = {
+  region:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7 12l4 4 7-8",
+  key:"M10 11a6 6 0 1 1 4 4l-3 3H8v3H3v-4zM17 7h.1",
+  search:"M21 21l-6-6 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  menu:"M2 5h20M2 12h20M2 19h20",
+  cart:"M1 3h3l3 13h12l3-10H5M10 20a1 1 0 1 1-2 0 1 1 0 0 1 2 0M19 20a1 1 0 1 1-2 0 1 1 0 0 1 2 0",
+  heart:"M12 21L3.5 12C-2 5 7 0 12 6C17 0 26 5 20.5 12Z",
+  user:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M15.5 9a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M5 19q7-10 14 0",
+  bell:"M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0M12 2v1",
+  Games:"M7 6h10q4 0 5 11q0 5-6-1H8q-6 6-6 1Q3 6 7 6ZM6 11h4M8 9v4M15 12h.2M18 10h.2",
+  "Gaming eCards":"M2 5h20v14H2zM2 9h20M6 15h4",
+  "eGift Cards":"M2 9h20v4H2zM4 13v8h16v-8M12 21V9C-2 6 10-3 12 9C26 6 14-3 12 9",
+  "E-money":"M21 7H3v14h18zM3 7l15-5v5M21 12h-6v4h6",
+  Steam:"M2 12l7 3 5-7a4 4 0 1 1 4 5l-6 5q-3 4-6-1L2 15M19 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
+  PlayStation:"M10 21V3q10 2 7 10l-3-1V7M7 14q-11 4 0 5M14 16q14-3 0 4",
+  Xbox:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M5 5Q12 6 20 18M19 5Q12 6 4 18",
+  Nintendo:"M10 2H8Q3 2 3 8v8q0 6 7 6ZM14 2q7 0 7 6v8q0 6-7 6ZM6 8h1M17 15h1"
+};
+function Icon({name}:{name:string}) {
+  return <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[name] || symbols.Games}/></svg>;
+}
+
+function BrandMark() {
+  return <svg className="market-mark" viewBox="0 0 48 48" aria-hidden="true">
+    {["#ffaf33","#ff3578","#36f5c2"].map((fill,i) =>
+      <path key={fill} fill={fill} transform={"rotate("+120*i+" 24 24)"} d="M1 26C1 14 9 5 20 5c4 0 7-2 9-5 3 8-1 16-8 17C13 15 6 19 1 26Z"/>)}
+  </svg>;
+}
+
+function SiteHeader() {
+  const [panel,setPanel] = useState<"search"|"menu"|null>(null);
   const [cartCount, setCartCount] = useState(() => getCart().length);
   const [user, setUser] = useState<Account | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -201,11 +238,11 @@ function SiteHeader({ isHome }: { isHome: boolean }) {
 
   useEffect(() => {
     fetch("/api/auth/me")
-      .then((response) => response.ok ? response.json() as Promise<{ user: Account }> : null)
+      .then((response) => response.ok ? moneyJSON(response) as Promise<{ user: Account }> : null)
       .then((data) => setUser(data?.user ?? null))
       .catch(() => setUser(null));
     const refreshBalance = (event: Event) => {
-      const balance = (event as CustomEvent<number>).detail;
+      const balance = (event as CustomEvent<bigint>).detail;
       setUser((current) => current ? { ...current, balance } : current);
     };
     window.addEventListener("walletchange", refreshBalance);
@@ -220,20 +257,22 @@ function SiteHeader({ isHome }: { isHome: boolean }) {
   };
 
   return (
-    <header className="site-header">
+    <header className={"site-header " + (panel || "")} onKeyDown={e=>{if(e.key==="Escape")setPanel(null)}}>
       <div className="header-main page-width">
+        <button className="mobile-toggle" aria-label="Navigation" aria-expanded={panel==="menu"} onClick={()=>setPanel(panel==="menu"?null:"menu")}><Icon name="menu"/></button>
         <a className="brand" href="/" aria-label="Eneba Marketplace home">
-          <span className="brand-mark" aria-hidden="true" /> eneba
+          <BrandMark /> eneba
         </a>
         <HeaderSearch initialQuery={searchQuery} />
         <div className="header-actions">
+          <button className="mobile-toggle" aria-label="Search" aria-expanded={panel==="search"} onClick={()=>{setPanel(panel==="search"?null:"search");if(panel!=="search")requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(".search-box input")?.focus())}}><Icon name="search"/></button>
           <LocaleSelector />
-          <a href="/wishlist" aria-label="Wishlist" className="icon-button">♡</a>
-          {user && <div className="notification-wrap"><button type="button" aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={notificationsOpen} className="icon-button notification-trigger" onClick={()=>{setNotificationsOpen((open)=>!open);void loadNotifications();}}>♧{unreadCount>0&&<span className="notification-count">{unreadCount}</span>}</button>{notificationsOpen&&<div className="notification-menu"><div className="notification-heading"><strong>Notifications</strong><button type="button" onClick={readAllNotifications} disabled={unreadCount===0}>Mark all read</button></div>{notifications.length===0?<p className="notification-empty">You’re all caught up.</p>:notifications.map(item=><button type="button" className={`notification-item ${item.isRead?"":"unread"}`} key={item.id} onClick={()=>void openNotification(item)}><strong>{item.title}</strong><span>{item.message}</span><small>{new Date(item.createdAt).toLocaleString()}</small></button>)}</div>}</div>}
-          <a href="/cart" aria-label={"Shopping cart, " + cartCount + " items"} className="icon-button cart-link">▱{cartCount > 0 && <span className="cart-count">{cartCount}</span>}</a>
+          <a href="/wishlist" aria-label="Wishlist" className="icon-button"><Icon name="heart"/></a>
+          {user && <div className="notification-wrap"><button type="button" aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={notificationsOpen} className="icon-button notification-trigger" onClick={()=>{setNotificationsOpen((open)=>!open);void loadNotifications();}}><Icon name="bell"/>{unreadCount>0&&<span className="notification-count">{unreadCount}</span>}</button>{notificationsOpen&&<div className="notification-menu"><div className="notification-heading"><strong>Notifications</strong><button type="button" onClick={readAllNotifications} disabled={unreadCount===0}>Mark all read</button></div>{notifications.length===0?<p className="notification-empty">You’re all caught up.</p>:notifications.map(item=><button type="button" className={`notification-item ${item.isRead?"":"unread"}`} key={item.id} onClick={()=>void openNotification(item)}><strong>{item.title}</strong><span>{item.message}</span><small>{new Date(item.createdAt).toLocaleString()}</small></button>)}</div>}</div>}
+          <a href="/cart" aria-label={"Shopping cart, " + cartCount + " items"} className="icon-button cart-link"><Icon name="cart"/>{cartCount > 0 && <span className="cart-count">{cartCount}</span>}</a>
           {user
             ? <div className="account-menu-wrap">
-                <button type="button" className="account-trigger" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{user.email}<span aria-hidden="true">⌄</span></button>
+                <button type="button" className="account-trigger" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} aria-label="Account"><Icon name="user"/></button>
                 {accountMenuOpen && <div className="account-menu">
                   <span className="account-menu-label">Signed in as</span>
                   <strong>{user.email}</strong>
@@ -247,16 +286,14 @@ function SiteHeader({ isHome }: { isHome: boolean }) {
                   <button type="button" onClick={signOut}>{translate("Sign out")}</button>
                 </div>}
               </div>
-            : <span className="account-links"><a href="/login">{translate("Sign in")}</a><span>|</span><a href="/register">{translate("Register")}</a></span>}
+            : <span className="account-links"><a href="/login" aria-label="Sign in"><Icon name="user"/></a><a href="/login">{translate("Sign in")}</a><span>|</span><a href="/register">{translate("Register")}</a></span>}
         </div>
       </div>
       <nav className="main-nav page-width" aria-label="Main navigation">
-        {navigation.map((item) => <a href={item.href} key={item.label}>{translate(item.label)}</a>)}
+        {navigation.map((item) => <a href={item.href} key={item.label}>{item.label==="Categories" && <Icon name="menu"/>}{translate(item.label)}</a>)}
         <a className="giveaway-link" href="/store?category=giveaway">{translate("Giveaway")}</a>
+        {["Steam","PlayStation","Xbox","Nintendo"].map(name=><a key={name} href={menuLinks[name]}>{name}</a>)}
       </nav>
-      {isHome && <nav className="home-platform-nav page-width" aria-label="Popular platforms">
-        <a href="/store?platform=PC">PC</a><a href="/store?platform=PlayStation+5">PlayStation</a><a href="/store?platform=Xbox+Series+X%7CS">Xbox</a><a href="/store?platform=Nintendo+Switch">Nintendo</a><a href="/store?category=gift-cards">Gift cards</a><a href="/store?category=software">Subscriptions</a><a href="/store?category=top-ups">In-game currency</a>
-      </nav>}
     </header>
   );
 }
@@ -291,7 +328,7 @@ function HeaderSearch({ initialQuery }: { initialQuery: string }) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       fetch("/api/search/suggestions?q=" + encodeURIComponent(query.trim()), { signal: controller.signal })
-        .then((response) => response.ok ? response.json() as Promise<SearchSuggestions> : null)
+        .then((response) => response.ok ? moneyJSON(response) as Promise<SearchSuggestions> : null)
         .then((data) => { if (data) setSuggestions(data); })
         .catch(() => {});
     }, 140);
@@ -303,7 +340,7 @@ function HeaderSearch({ initialQuery }: { initialQuery: string }) {
   };
   const searchPopular = (term: string) => { window.location.href = "/search?q=" + encodeURIComponent(term); };
   return <form className="search-box" action="/search" method="get" role="search" onSubmit={submit} onFocus={() => setOpen(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) window.setTimeout(() => setOpen(false), 120); }}>
-    <span aria-hidden="true">⌕</span>
+    <Icon name="search"/>
     <input type="search" name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={translate("Search for games, top-ups and more")} aria-label="Search games and gift cards" aria-expanded={open} aria-controls="search-suggestions" autoComplete="off" />
     {open && <div className="search-suggestions" id="search-suggestions" aria-label="Search suggestions">
       {suggestions.products.length > 0 && <div className="search-suggestion-group"><span className="search-suggestion-heading">{translate(query.trim() ? "Matching games" : "Explore games")}</span>{suggestions.products.map((product) => <a className="search-product-suggestion" href={`/product/${encodeURIComponent(product.slug)}`} key={product.slug}><span className={`search-suggestion-cover cover--${product.cover}`} aria-hidden="true"><ProductArtwork url={product.imageUrl} alt="" className="product-artwork"/>✦</span><span><strong>{product.name}</strong><small>{product.platform} · {product.category}</small></span><b>→</b></a>)}</div>}
@@ -318,8 +355,8 @@ function SiteFooter({ status }: { status: ApiStatus }) {
   return (
     <footer className="site-footer">
       <div className="page-width footer-content">
-        <a className="brand brand--footer" href="/"><span className="brand-mark" aria-hidden="true" /> eneba</a>
-        <span>A small foundation for a bigger build.</span>
+        <a className="brand brand--footer" href="/"><BrandMark /> eneba</a>
+        <span><a href="/store">Explore games</a></span>
         <span className="footer-status"><i className={"api-dot api-dot--" + status} />{message}</span>
       </div>
     </footer>
@@ -335,7 +372,7 @@ function HomePage() {
     fetch("/api/homepage")
       .then((response) => {
         if (!response.ok) throw new Error("Could not load homepage content");
-        return response.json() as Promise<HomepageBlock[]>;
+        return moneyJSON(response) as Promise<HomepageBlock[]>;
       })
       .then((data) => {
         setBlocks(data);
@@ -346,7 +383,7 @@ function HomePage() {
 
   useEffect(() => {
     fetch("/api/products")
-      .then((response) => response.ok ? response.json() as Promise<Product[]> : [])
+      .then((response) => response.ok ? moneyJSON(response) as Promise<Product[]> : [])
       .then((data) => setCatalog(data))
       .catch(() => setCatalog([]));
   }, []);
@@ -355,10 +392,11 @@ function HomePage() {
   const sellerMap = new Map<string, TopSeller>();
   for (const product of catalog) {
     for (const offer of product.offers || []) {
-      const seller = sellerMap.get(offer.seller) || { name: offer.seller, offerCount: 0, products: [] };
+      const name = publicSeller(offer.seller);
+      const seller = sellerMap.get(name) || { name, offerCount: 0, products: [] };
       seller.offerCount += 1;
       if (!seller.products.some((item) => item.slug === product.slug)) seller.products.push(product);
-      sellerMap.set(offer.seller, seller);
+      sellerMap.set(name, seller);
     }
   }
   const topSellers = [...sellerMap.values()].sort((a, b) => b.offerCount - a.offerCount || a.name.localeCompare(b.name)).slice(0, 3);
@@ -380,16 +418,16 @@ function HomePage() {
           return (
             <section className="hero-banner" id="deals" aria-labelledby="hero-title" key={block.id}>
               <div className="hero-copy">
+                {block.imageUrl && <HomepageImage src={block.imageUrl} alt={block.imageAlt || block.title} className="home-banner-image" />}
                 <p className="eyebrow">{translate(block.eyebrow)}</p>
                 <h1 id="hero-title">{translate(block.title)}<br /><span>{translate(block.accentText)}</span></h1>
                 <p className="hero-description">{translate(block.description)}</p>
                 <a className="hero-cta" href={block.ctaHref}>{translate(block.ctaLabel)} <span aria-hidden="true">→</span></a>
               </div>
               <div className="home-featured-art" aria-label="Featured games">
-                {block.imageUrl
-                  ? <HomepageImage src={block.imageUrl} alt={block.imageAlt || block.title} className="home-banner-image" />
-                  : featuredProducts.map((product, index) => <a className={`home-feature-tile home-feature-tile--${index + 1}`} href={`/product/${encodeURIComponent(product.slug)}`} key={product.slug}>
-                    <div className={`home-feature-cover cover--${product.cover}`}><ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="home-feature-image" /><span>{product.platform}</span><strong>{product.name}</strong><small>From {formatPrice(product.price, product.currency)}</small></div>
+                {featuredProducts.map(product => <a href={"/product/"+encodeURIComponent(product.slug)} key={product.slug}>
+                    <ProductArtwork url={product.imageUrl} alt={product.name} className="home-feature-image" />
+                    <strong>{formatPrice(product.price, product.currency)}</strong>
                   </a>)}
               </div>
             </section>
@@ -401,7 +439,7 @@ function HomePage() {
             <section className="category-rail" aria-label={translate(block.title)} key={block.id}>
               {block.items.map((item) => (
                 <a className="category-link" href={item.title === "Games" ? "/store?category=games&platform=PC" : menuLinks[item.title] || item.href} key={item.title}>
-                  <span className="category-icon" aria-hidden="true">{item.icon}</span>
+                  <span className="category-icon" aria-hidden="true"><Icon name={item.title}/></span>
                   <span>{translate(item.title)}</span>
                 </a>
               ))}
@@ -410,19 +448,24 @@ function HomePage() {
         }
 
         if (block.kind === "products") {
+          const extra = catalog.filter(p => !block.products.some(item => item.slug === p.slug));
+          const row = block.products.concat(extra.slice(0, Math.max(0, 5 - block.products.length)));
           return (
             <section className="product-section home-featured-section" aria-labelledby={block.id + "-title"} key={block.id}>
               <div className="section-heading">
                 <div><p className="section-kicker">{translate(block.eyebrow)}</p><h2 id={block.id + "-title"}>{translate(block.title)}</h2></div>
-                {block.ctaLabel && <a href={block.ctaHref} className="see-all">{translate(block.ctaLabel)} <span aria-hidden="true">→</span></a>}
               </div>
               {block.products.length > 0
-                ? <div className="home-product-rail">{block.products.map((product) => <ProductCard key={product.slug} product={product} home />)}</div>
+                ? <div className="home-product-rail">{row.map((product) => <ProductCard key={product.slug} product={product} home />)}</div>
                 : <div className="catalog-message">There are no featured products right now.</div>}
+              {block.ctaLabel && <a href={block.ctaHref} className="see-all">{translate(block.ctaLabel)}</a>}
             </section>
           );
         }
 
+        if (block.kind === "highlights") return <section className="benefits" key={block.id} aria-label={block.title}>
+          {block.items.map(item=><a key={item.title} href={item.href}><strong>{translate(item.title)}</strong>{translate(item.description)}</a>)}
+        </section>;
         return null;
       })}
       {topSellers.length > 0 && <section className="product-section home-top-sellers" aria-labelledby="top-sellers-title">
@@ -466,7 +509,7 @@ function StorePage() {
       .then((response) => {
         if (!response.ok) throw new Error("Could not load products");
         setTotal(Number(response.headers.get("X-Total-Count") || 0));
-        return response.json() as Promise<Product[]>;
+        return moneyJSON(response) as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
@@ -490,8 +533,8 @@ function StorePage() {
     <main className="page-width inner-page">
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>{currentSection?.title || "Store"}</span></div>
       <div className="page-title-row">
-        <div><p className="section-kicker">{translate("THE MARKETPLACE")}</p><h1 className="page-title">{translate(currentSection?.title || (sort === "price-low" ? "Cheap games" : "Explore games"))}</h1><p className="page-subtitle">{translate(currentSection?.caption || "A small sample catalog to shape the store experience.")}</p></div>
-        <span className="result-count">{requestStatus === "ready" ? total + " products" : "Sample catalog"}</span>
+        <div><p className="section-kicker">{translate("THE MARKETPLACE")}</p><h1 className="page-title">{translate(currentSection?.title || (sort === "price-low" ? "Cheap games" : "Explore games"))}</h1><p className="page-subtitle">{translate(currentSection?.caption || "Compare game keys by platform, region and price.")}</p></div>
+        <span className="result-count">{requestStatus === "ready" ? total + (total===1?" product":" products") : ""}</span>
       </div>
 
       <div className="store-layout">
@@ -509,7 +552,6 @@ function StorePage() {
               {regions.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-          <p className="filter-note">More filters can be added as the catalog grows.</p>
         </aside>
 
         <section className="store-results" aria-labelledby="store-results-title">
@@ -525,7 +567,7 @@ function StorePage() {
             </label>
           </div>
           {requestStatus === "loading" && <div className="catalog-message">Loading sample products…</div>}
-          {requestStatus === "error" && <div className="catalog-message catalog-message--error">The product API is unavailable. Start the Go server to load the sample catalog.</div>}
+          {requestStatus === "error" && <div className="catalog-message catalog-message--error">The store is temporarily unavailable. Please try again.</div>}
           {requestStatus === "ready" && visibleProducts.length === 0 && <div className="catalog-message"><strong>{currentSection ? translate(`No ${currentSection.title.toLowerCase()} available yet.`) : translate("No products match these filters.")}</strong>{currentSection && <><p>{translate(currentSection.caption)}</p><a href="/store?category=games">{translate("Browse games")} →</a></>}</div>}
           {requestStatus === "ready" && visibleProducts.length > 0 && (
             <div className="store-grid">
@@ -545,14 +587,13 @@ function ProductCard({ product, home = false }: { product: Product; home?: boole
       <a className="product-card-link" href={"/product/" + encodeURIComponent(product.slug)}>
         <div className={"product-cover cover--" + product.cover}>
           <ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="product-artwork" />
-          <span className="product-cover-kicker">{product.category}</span>
-          <strong>{product.name}</strong>
-          <span className="product-cover-footer">DIGITAL GAME KEY</span>
+          <span className="product-cover-footer"><Icon name="Games"/>{product.platform}</span>
         </div>
         <div className="product-card-details">
-          <span className="product-meta">{product.platform} <i /> {product.region}</span>
-          <strong>{product.name}</strong>
-          <span className="product-price">From {formatPrice(product.price, product.currency)}</span>
+          <strong>{product.name} · {product.platform}</strong>
+          <span className="product-meta">{product.region}</span>
+          <span className="product-price"><small>From</small> {formatPrice(product.price, product.currency)}</span>
+          {!!product.offers?.length && <small className="card-offers">{product.offers.length} {product.offers.length===1?"offer":"offers"}</small>}
         </div>
       </a>
       <WishlistButton productSlug={product.slug} />
@@ -569,26 +610,28 @@ function HomepageImage({ src, alt, className }: { src?: string; alt: string; cla
 
 function ProductArtwork({ url, alt, className }: { url?: string; alt: string; className: string }) {
   const [failed, setFailed] = useState(false);
+  const [original,setOriginal] = useState(false);
   if (!url || failed) return null;
-  return <img className={className} src={url} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  const src = !original && url.startsWith("/images/products/") ? url.replace(/\.svg$/, ".jpg") : url;
+  return <img className={className} src={src} alt={alt} loading="lazy" decoding="async" onError={() => src===url ? setFailed(true) : setOriginal(true)} />;
 }
 
 function WishlistButton({productSlug}:{productSlug:string}) {
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
   const add=async()=>{setSaving(true);setNotice("");try{const response=await fetch("/api/wishlist/items",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productSlug})});if(response.status===401){window.location.href="/login?returnTo="+encodeURIComponent(window.location.pathname+window.location.search);return;}const result=await response.json() as {error?:string};if(response.status===409){setNotice("Saved");return;}if(!response.ok)throw new Error(result.error||"Could not save product");setNotice("Saved");}catch(reason){setNotice(reason instanceof Error?reason.message:"Could not save product");}finally{setSaving(false);}};
-  return <div className="wishlist-add-wrap"><button className="wishlist-add" type="button" disabled={saving} onClick={()=>void add()} aria-label="Add to wishlist">{saving?"Saving…":"♡ Save to wishlist"}</button>{notice&&<span role="status">{notice}</span>}</div>;
+  return <div className="wishlist-add-wrap"><button className="wishlist-add" type="button" disabled={saving} onClick={()=>void add()} aria-label="Add to wishlist">{saving?"Saving…":<><Icon name="heart"/><span>Save to wishlist</span></>}</button>{notice&&<span role="status">{notice}</span>}</div>;
 }
 
 function WishlistPage() {
   const [items,setItems]=useState<WishlistItem[]>([]);const [status,setStatus]=useState<RequestStatus>("loading");const [error,setError]=useState("");const [notice,setNotice]=useState("");const [query,setQuery]=useState("");const [sort,setSort]=useState("added");const [mode,setMode]=useState("grid");
-  const load=async()=>{try{const response=await fetch("/api/wishlist");const data=await response.json();if(!response.ok)throw new Error(data.error||"Sign in to view your wishlist.");setItems(data as WishlistItem[]);setStatus("ready");}catch(reason){setError(reason instanceof Error?reason.message:"Could not load wishlist");setStatus("error");}};
+  const load=async()=>{try{const response=await fetch("/api/wishlist");const data=await moneyJSON(response);if(!response.ok)throw new Error(data.error||"Sign in to view your wishlist.");setItems(data as WishlistItem[]);setStatus("ready");}catch(reason){setError(reason instanceof Error?reason.message:"Could not load wishlist");setStatus("error");}};
   useEffect(()=>{void load();},[]);
   const remove=async(id:number)=>{try{const response=await fetch(`/api/wishlist/items/${id}`,{method:"DELETE"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not remove item");setItems(current=>current.filter(item=>item.id!==id));setNotice("Removed from your wishlist.");}catch(reason){setError(reason instanceof Error?reason.message:"Could not remove item");}};
   const moveToCart=(item:WishlistItem)=>{const offer=item.offers[0];if(!offer){setNotice("This product is currently unavailable.");return;}const cart=getCart();if(!cart.some(line=>line.productSlug===item.slug&&line.offerId===offer.id)){saveCart([...cart,{productSlug:item.slug,offerId:offer.id}]);}setNotice(item.name+" added to your cart.");};
   const priceDrops=items.filter(item=>item.previousPrice!==null&&item.price<item.previousPrice).length;
-  const savings=items.reduce((sum,item)=>sum+(item.previousPrice!==null&&item.price<item.previousPrice?item.previousPrice-item.price:0),0);
-  const visible=[...items].filter(item=>item.name.toLowerCase().includes(query.toLowerCase())||item.platform.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="price"?a.price-b.price:sort==="discount"?(discount(b)-discount(a)):new Date(b.addedAt).getTime()-new Date(a.addedAt).getTime());
+  const savings=items.reduce((sum,item)=>sum+(item.previousPrice!==null&&item.price<item.previousPrice?item.previousPrice-item.price:0n),0n);
+  const visible=[...items].filter(item=>item.name.toLowerCase().includes(query.toLowerCase())||item.platform.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="price"?compareCents(a.price,b.price):sort==="discount"?biggestDiscountFirst(a,b):new Date(b.addedAt).getTime()-new Date(a.addedAt).getTime());
   return <main className="page-width inner-page wishlist-page"><div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>Wishlist</span></div><p className="section-kicker">YOUR SAVED GAMES</p><div className="wishlist-title-row"><div><h1 className="page-title">Wishlist</h1><p className="page-subtitle">Track prices and keep your next games close.</p></div><div className="wishlist-view-toggle"><button className={mode==="grid"?"selected":""} onClick={()=>setMode("grid")}>Grid</button><button className={mode==="list"?"selected":""} onClick={()=>setMode("list")}>List</button></div></div>
     {status==="loading"&&<div className="catalog-message">Loading your wishlist…</div>}
     {status==="error"&&<section className="auth-required"><p className="page-subtitle">{error}</p><a className="hero-cta" href="/login?returnTo=%2Fwishlist">Sign in <span>→</span></a></section>}
@@ -600,14 +643,13 @@ function WishlistPage() {
   </main>;
 }
 
-function discount(item:WishlistItem){return item.previousPrice&&item.previousPrice>item.price?(item.previousPrice-item.price)/item.previousPrice:0;}
-
 function WishlistCard({item,onRemove,onAddToCart}:{item:WishlistItem;onRemove:()=>void;onAddToCart:()=>void}){
-  const [target,setTarget]=useState(item.targetPrice?String(item.targetPrice):"");const [dropAlert,setDropAlert]=useState(item.notifyOnPriceDrop);const [stockAlert,setStockAlert]=useState(item.notifyOnAvailability);const [saved,setSaved]=useState(false);const [period,setPeriod]=useState("30d");const [history,setHistory]=useState(item.history);
-  const update=async(nextTarget=target,nextDrop=dropAlert,nextStock=stockAlert)=>{const response=await fetch(`/api/wishlist/items/${item.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({targetPrice:Number(nextTarget)||0,notifyOnPriceDrop:nextDrop,notifyOnAvailability:nextStock})});if(response.ok){setSaved(true);window.setTimeout(()=>setSaved(false),1800);}else{setSaved(false);}};
-  const changePeriod=async(value:string)=>{setPeriod(value);try{const response=await fetch(`/api/products/${encodeURIComponent(item.slug)}/price-history?period=${value}`);if(response.ok)setHistory(await response.json() as typeof history);}catch{}}
-  const chartPoints=history.length>1?history.map((point,index)=>`${index*280/(history.length-1)},${70-(point.price-Math.min(...history.map(p=>p.price)))/(Math.max(...history.map(p=>p.price))-Math.min(...history.map(p=>p.price))||1)*58}`).join(" "):"";
-  return <article className="wishlist-card"><div className={`wishlist-cover cover--${item.cover}`}><ProductArtwork url={item.imageUrl} alt="" className="product-artwork"/><span>{item.platform}</span><strong>{item.name}</strong><a href={`/product/${encodeURIComponent(item.slug)}`}>View product →</a></div><div className="wishlist-card-main"><div className="wishlist-product-heading"><div><a href={`/product/${encodeURIComponent(item.slug)}`}><h2>{item.name}</h2></a><span>{item.platform} · {item.region}</span></div>{!item.available&&<span className="wishlist-unavailable">Unavailable</span>}</div><div className="wishlist-price-row"><strong>{formatPrice(item.price,item.currency)}</strong>{item.previousPrice!==null&&item.previousPrice!==item.price&&<span className={item.price<item.previousPrice?"price-drop":"price-rise"}>{item.price<item.previousPrice?"↓":"↑"} {Math.abs((item.price-item.previousPrice)/item.previousPrice*100).toFixed(0)}%</span>}</div><div className="wishlist-chart"><div className="wishlist-chart-heading"><span>Recorded price history</span><select aria-label={`History period for ${item.name}`} value={period} onChange={event=>void changePeriod(event.target.value)}><option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option><option value="all">All history</option></select></div>{history.length>1?<svg viewBox="0 0 280 76" preserveAspectRatio="none" role="img" aria-label={`${history.length} recorded price changes`}>{chartPoints&&<polyline points={chartPoints} fill="none" stroke="#d3ff23" strokeWidth="3" strokeLinejoin="round"/>}</svg>:<p>Price tracking starts with the first recorded change.</p>}</div><div className="wishlist-price-stats"><span>Lowest <b>{item.lowestPrice===null?"—":formatPrice(item.lowestPrice,item.currency)}</b></span><span>Average <b>{item.averagePrice===null?"—":formatPrice(item.averagePrice,item.currency)}</b></span><span>Highest <b>{item.highestPrice===null?"—":formatPrice(item.highestPrice,item.currency)}</b></span></div><div className="wishlist-alerts"><label>Notify below <span><input aria-label={`Target price for ${item.name}`} type="number" min="0" step="0.01" value={target} onChange={event=>setTarget(event.target.value)} placeholder="No target"/><button type="button" onClick={()=>void update()}>Set</button></span></label><label><input type="checkbox" checked={dropAlert} onChange={event=>{setDropAlert(event.target.checked);void update(target,event.target.checked,stockAlert);}}/> Price drops</label><label><input type="checkbox" checked={stockAlert} onChange={event=>{setStockAlert(event.target.checked);void update(target,dropAlert,event.target.checked);}}/> Back in stock</label>{saved&&<small>Alert settings saved</small>}</div><div className="wishlist-actions"><button className="checkout-button" disabled={!item.available} onClick={onAddToCart}>{item.available?"Add to cart":"Unavailable"}</button><button className="report-cancel" onClick={onRemove}>Remove</button><small>Added {new Date(item.addedAt).toLocaleDateString()}</small></div></div></article>;
+  const [target,setTarget]=useState(item.targetPrice?decimal(item.targetPrice):"");const [dropAlert,setDropAlert]=useState(item.notifyOnPriceDrop);const [stockAlert,setStockAlert]=useState(item.notifyOnAvailability);const [saved,setSaved]=useState(false);const [period,setPeriod]=useState("30d");const [history,setHistory]=useState(item.history);
+  const update=async(nextTarget=target,nextDrop=dropAlert,nextStock=stockAlert)=>{const response=await fetch(`/api/wishlist/items/${item.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({targetPrice:nextTarget||"0",notifyOnPriceDrop:nextDrop,notifyOnAvailability:nextStock})});if(response.ok){setSaved(true);window.setTimeout(()=>setSaved(false),1800);}else{setSaved(false);}};
+  const changePeriod=async(value:string)=>{setPeriod(value);try{const response=await fetch(`/api/products/${encodeURIComponent(item.slug)}/price-history?period=${value}`);if(response.ok)setHistory(await moneyJSON(response) as typeof history);}catch{}}
+  const {min,max}=bounds(history.map(p=>p.price));
+  const chartPoints=history.length>1?history.map((point,index)=>`${index*280/(history.length-1)},${70n-roundedRatio(point.price-min,58n,max-min||1n)}`).join(" "):"";
+  return <article className="wishlist-card"><div className={`wishlist-cover cover--${item.cover}`}><ProductArtwork url={item.imageUrl} alt="" className="product-artwork"/><span>{item.platform}</span><strong>{item.name}</strong><a href={`/product/${encodeURIComponent(item.slug)}`}>View product →</a></div><div className="wishlist-card-main"><div className="wishlist-product-heading"><div><a href={`/product/${encodeURIComponent(item.slug)}`}><h2>{item.name}</h2></a><span>{item.platform} · {item.region}</span></div>{!item.available&&<span className="wishlist-unavailable">Unavailable</span>}</div><div className="wishlist-price-row"><strong>{formatPrice(item.price,item.currency)}</strong>{item.previousPrice!==null&&item.previousPrice>0n&&item.previousPrice!==item.price&&<span className={item.price<item.previousPrice?"price-drop":"price-rise"}>{item.price<item.previousPrice?"↓":"↑"} {roundedRatio(item.price>item.previousPrice?item.price-item.previousPrice:item.previousPrice-item.price,100n,item.previousPrice).toString()}%</span>}</div><div className="wishlist-chart"><div className="wishlist-chart-heading"><span>Recorded price history</span><select aria-label={`History period for ${item.name}`} value={period} onChange={event=>void changePeriod(event.target.value)}><option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option><option value="all">All history</option></select></div>{history.length>1?<svg viewBox="0 0 280 76" preserveAspectRatio="none" role="img" aria-label={`${history.length} recorded price changes`}>{chartPoints&&<polyline points={chartPoints} fill="none" stroke="#d3ff23" strokeWidth="3" strokeLinejoin="round"/>}</svg>:<p>Price tracking starts with the first recorded change.</p>}</div><div className="wishlist-price-stats"><span>Lowest <b>{item.lowestPrice===null?"—":formatPrice(item.lowestPrice,item.currency)}</b></span><span>Average <b>{item.averagePrice===null?"—":formatPrice(item.averagePrice,item.currency)}</b></span><span>Highest <b>{item.highestPrice===null?"—":formatPrice(item.highestPrice,item.currency)}</b></span></div><div className="wishlist-alerts"><label>Notify below <span><input aria-label={`Target price for ${item.name}`} type="number" min="0" step="0.01" value={target} onChange={event=>setTarget(event.target.value)} placeholder="No target"/><button type="button" onClick={()=>void update()}>Set</button></span></label><label><input type="checkbox" checked={dropAlert} onChange={event=>{setDropAlert(event.target.checked);void update(target,event.target.checked,stockAlert);}}/> Price drops</label><label><input type="checkbox" checked={stockAlert} onChange={event=>{setStockAlert(event.target.checked);void update(target,dropAlert,event.target.checked);}}/> Back in stock</label>{saved&&<small>Alert settings saved</small>}</div><div className="wishlist-actions"><button className="checkout-button" disabled={!item.available} onClick={onAddToCart}>{item.available?"Add to cart":"Unavailable"}</button><button className="report-cancel" onClick={onRemove}>Remove</button><small>Added {new Date(item.addedAt).toLocaleDateString()}</small></div></div></article>;
 }
 
 function AccountPage({ register }: { register: boolean }) {
@@ -617,7 +659,7 @@ function AccountPage({ register }: { register: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const requestedPath = params.get("returnTo") || "/store";
-  const returnTo = requestedPath.startsWith("/") && !requestedPath.startsWith("//") ? requestedPath : "/store";
+  const returnTo = localReturnPath(requestedPath, window.location.origin);
   const returnParam = encodeURIComponent(returnTo);
 
   const submitCredentials = async (event: FormEvent<HTMLFormElement>) => {
@@ -670,6 +712,9 @@ function AccountPage({ register }: { register: boolean }) {
 }
 
 function SellerPage() {
+  const [displayName, setDisplayName] = useState("");
+  const [savedName, setSavedName] = useState("");
+  const [savingName, setSavingName] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [listings, setListings] = useState<SellerListing[]>([]);
   const [sales, setSales] = useState<SellerSale[]>([]);
@@ -684,20 +729,20 @@ function SellerPage() {
   const [busyListing, setBusyListing] = useState("");
 
   const loadSellerPage = async () => {
-    const [accountResponse, productsResponse, listingsResponse, salesResponse] = await Promise.all([
-      fetch("/api/auth/me"), fetch("/api/products"), fetch("/api/seller/listings"), fetch("/api/seller/sales"),
+    const [profileResponse, productsResponse, listingsResponse, salesResponse] = await Promise.all([
+      fetch("/api/seller/profile"), fetch("/api/products"), fetch("/api/seller/listings"), fetch("/api/seller/sales"),
     ]);
-    if (accountResponse.status === 401) throw new Error("Sign in to open your seller dashboard.");
-    const accountData = await accountResponse.json() as { user?: Account; error?: string };
-    if (!accountResponse.ok || (accountData.user?.role !== "key_seller" && accountData.user?.role !== "admin")) {
-      throw new Error("This page is available to key seller accounts.");
-    }
+    if (profileResponse.status === 401) throw new Error("Sign in to open your seller dashboard.");
+    if (!profileResponse.ok) throw new Error("Could not load your seller profile. A seller account is required.");
+    const profile = await profileResponse.json() as { displayName: string };
+    setDisplayName(profile.displayName);
+    setSavedName(profile.displayName);
     if (!productsResponse.ok || !listingsResponse.ok || !salesResponse.ok) {
       const result = await (listingsResponse.ok ? salesResponse : listingsResponse).json().catch(() => ({})) as { error?: string };
       throw new Error(result.error || "Could not load your seller listings.");
     }
     const [catalog, sellerListings, sellerSales] = await Promise.all([
-      productsResponse.json() as Promise<Product[]>, listingsResponse.json() as Promise<SellerListing[]>, salesResponse.json() as Promise<SellerSale[]>,
+      moneyJSON(productsResponse) as Promise<Product[]>, moneyJSON(listingsResponse) as Promise<SellerListing[]>, moneyJSON(salesResponse) as Promise<SellerSale[]>,
     ]);
     setProducts(catalog);
     setListings(sellerListings);
@@ -706,7 +751,28 @@ function SellerPage() {
     setStatus("ready");
   };
 
-  const updateListing = async (listing: SellerListing, price: number) => {
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSavingName(true);
+    setNotice("");
+    setError("");
+    try {
+      const response = await fetch("/api/seller/profile", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save your public name.");
+      setSavedName(result.displayName);
+      setNotice("Public seller name updated.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save your public name.");
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const updateListing = async (listing: SellerListing, price: string) => {
     setError(""); setNotice(""); setBusyListing(listing.id);
     try {
       const response = await fetch(`/api/seller/listings/${encodeURIComponent(listing.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ price }) });
@@ -745,9 +811,9 @@ function SellerPage() {
       const response = await fetch("/api/seller/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productSlug, region, price: Number(price), keyCodes }),
+        body: JSON.stringify({ productSlug, region, price, keyCodes }),
       });
-      const result = await response.json() as SellerListing & { error?: string };
+      const result = await moneyJSON(response) as SellerListing & { error?: string };
       if (!response.ok) throw new Error(result.error || "Could not save your listing.");
       setPrice("");
       setKeyCodes("");
@@ -767,8 +833,16 @@ function SellerPage() {
       {status === "loading" && <div className="catalog-message">Loading your seller dashboard…</div>}
       {status === "error" && <div className="catalog-message catalog-message--error">{error}</div>}
       {status === "ready" && <>
-      <section className="seller-stats"><div><span>Sales</span><strong>{sales.length}</strong></div><div><span>Sales total</span><strong>{formatPrice(sales.reduce((sum, sale) => sum + sale.price, 0), "EUR")}</strong></div><div><span>Active listings</span><strong>{listings.length}</strong></div></section>
+      <section className="seller-stats"><div><span>Sales</span><strong>{sales.length}</strong></div><div><span>Sales total</span><strong>{formatPrice(sales.reduce((sum, sale) => sum + sale.price, 0n), "EUR")}</strong></div><div><span>Active listings</span><strong>{listings.length}</strong></div></section>
       {notice && <p className="seller-notice" role="status">{notice}</p>}{error && <p className="checkout-error" role="alert">{error}</p>}
+      <form className="seller-form" onSubmit={saveProfile}>
+        <label className="checkout-field">Public seller name
+          <input required minLength={3} maxLength={32} value={displayName} disabled={savingName}
+            autoComplete="off" onChange={event => setDisplayName(event.target.value)} />
+        </label>
+        <p className="demo-caption">Shown on offers and new orders. Use a shop name without personal details. Use 3–32 English letters or digits with internal spaces, hyphens or underscores.</p>
+        <button className="secondary-button" disabled={savingName || displayName === savedName}>{savingName ? "Saving…" : "Save public name"}</button>
+      </form>
       <div className="seller-layout">
         <form className="seller-form" onSubmit={submitListing}>
           <h2>Post a key for sale</h2>
@@ -808,34 +882,34 @@ function SellerPage() {
   );
 }
 
-function SellerListingRow({ listing, busy, onSave, onRemove }: { listing: SellerListing; busy: boolean; onSave: (listing: SellerListing, price: number) => void; onRemove: (listing: SellerListing) => void }) {
-  const [price, setPrice] = useState(String(listing.price));
-  useEffect(() => setPrice(String(listing.price)), [listing.price]);
+function SellerListingRow({ listing, busy, onSave, onRemove }: { listing: SellerListing; busy: boolean; onSave: (listing: SellerListing, price: string) => void; onRemove: (listing: SellerListing) => void }) {
+  const [price, setPrice] = useState(decimal(listing.price));
+  useEffect(() => setPrice(decimal(listing.price)), [listing.price]);
   return <article className="seller-listing" key={listing.id}>
     <div><strong>{listing.product}</strong><span>{listing.platform} · {listing.region} · {listing.quantity} available</span></div>
     <label className="seller-price-edit">Price (EUR)<input type="number" min="0.01" max="99999" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} /></label>
-    <button className="secondary-button seller-action" type="button" disabled={busy || Number(price) <= 0} onClick={() => onSave(listing, Number(price))}>Save</button>
+    <button className="secondary-button seller-action" type="button" disabled={busy || (cents(price) ?? 0n) <= 0n} onClick={() => onSave(listing, price)}>Save</button>
     <button className="seller-remove" type="button" disabled={busy} onClick={() => onRemove(listing)}>Remove</button>
   </article>;
 }
 
 function WalletPage() {
-  const [wallet, setWallet] = useState<{ balance: number; transactions: WalletTransaction[] } | null>(null);
+  const [wallet, setWallet] = useState<{ balance: bigint; transactions: WalletTransaction[] } | null>(null);
   const [amount, setAmount] = useState("25");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const enteredAmount = Number(amount);
-  const bonusPreview = Number.isFinite(enteredAmount) && enteredAmount > 0 ? Math.round(enteredAmount * 20) / 100 : 0;
+  const enteredAmount = cents(amount) ?? 0n;
+  const bonusPreview = roundedRatio(enteredAmount, 1n, 5n);
   const totalCreditPreview = enteredAmount + bonusPreview;
 
   const loadWallet = async () => {
     const response = await fetch("/api/wallet");
-    const result = await response.json() as { balance?: number; transactions?: WalletTransaction[]; error?: string };
+    const result = await moneyJSON(response) as { balance?: bigint; transactions?: WalletTransaction[]; error?: string };
     if (!response.ok) throw new Error(result.error || "Sign in to view your wallet.");
-    setWallet({ balance: result.balance ?? 0, transactions: result.transactions ?? [] });
-    window.dispatchEvent(new CustomEvent("walletchange", { detail: result.balance ?? 0 }));
+    setWallet({ balance: result.balance ?? 0n, transactions: result.transactions ?? [] });
+    window.dispatchEvent(new CustomEvent("walletchange", { detail: result.balance ?? 0n }));
   };
 
   useEffect(() => {
@@ -852,11 +926,11 @@ function WalletPage() {
       const response = await fetch("/api/wallet/deposit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: Number(amount) }),
+        body: JSON.stringify({ amount }),
       });
-      const result = await response.json() as { balance?: number; deposit?: number; bonus?: number; credited?: number; error?: string };
+      const result = await moneyJSON(response) as { balance?: bigint; deposit?: bigint; bonus?: bigint; credited?: bigint; error?: string };
       if (!response.ok) throw new Error(result.error || "Could not add balance.");
-      setNotice(`${formatPrice(result.deposit ?? Number(amount), "EUR")} top-up + ${formatPrice(result.bonus ?? 0, "EUR")} bonus = ${formatPrice(result.credited ?? Number(amount), "EUR")} added to your demo wallet.`);
+      setNotice(`${formatPrice(result.deposit ?? enteredAmount, "EUR")} top-up + ${formatPrice(result.bonus ?? 0n, "EUR")} bonus = ${formatPrice(result.credited ?? totalCreditPreview, "EUR")} added to your demo wallet.`);
       await loadWallet();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not add balance.");
@@ -885,11 +959,11 @@ function WalletPage() {
           <label className="checkout-field">Amount (EUR)
             <input type="number" min="5" max="500" step="0.01" required value={amount} onChange={(event) => setAmount(event.target.value)} />
           </label>
-          <div className="wallet-amount-presets" aria-label="Choose a top-up amount">{[10, 25, 50, 100].map((value) => <button type="button" className={Number(amount) === value ? "selected" : ""} key={value} onClick={() => setAmount(String(value))}>€{value}</button>)}</div>
-          <div className="wallet-bonus-preview"><span>Your top-up <strong>{formatPrice(Number.isFinite(enteredAmount) ? enteredAmount : 0, "EUR")}</strong></span><span>20% bonus <strong>+{formatPrice(bonusPreview, "EUR")}</strong></span><span className="wallet-bonus-total">Total added <strong>{formatPrice(Number.isFinite(totalCreditPreview) ? totalCreditPreview : 0, "EUR")}</strong></span></div>
+          <div className="wallet-amount-presets" aria-label="Choose a top-up amount">{[10, 25, 50, 100].map((value) => <button type="button" className={enteredAmount === BigInt(value) * 100n ? "selected" : ""} key={value} onClick={() => setAmount(String(value))}>€{value}</button>)}</div>
+          <div className="wallet-bonus-preview"><span>Your top-up <strong>{formatPrice(enteredAmount, "EUR")}</strong></span><span>20% bonus <strong>+{formatPrice(bonusPreview, "EUR")}</strong></span><span className="wallet-bonus-total">Total added <strong>{formatPrice(totalCreditPreview, "EUR")}</strong></span></div>
           {notice && <p className="seller-notice" role="status">{notice}</p>}
           {error && <p className="checkout-error" role="alert">{error}</p>}
-          <button type="submit" className="checkout-button" disabled={submitting || !Number.isFinite(enteredAmount) || enteredAmount < 5 || enteredAmount > 500}>{submitting ? "Adding balance…" : `Add ${formatPrice(Number.isFinite(totalCreditPreview) ? totalCreditPreview : 0, "EUR")} to wallet`}</button>
+          <button type="submit" className="checkout-button" disabled={submitting || enteredAmount < 500n || enteredAmount > 50000n}>{submitting ? "Adding balance…" : `Add ${formatPrice(totalCreditPreview, "EUR")} to wallet`}</button>
         </form>
         <section className="wallet-history">
           <h2>Recent activity</h2>
@@ -922,7 +996,7 @@ function ActivityPage() {
 
   const loadActivity = async () => {
     const response = await fetch("/api/account/activity");
-    const result = await response.json() as ActivityOrder[] | { error?: string };
+    const result = await moneyJSON(response) as ActivityOrder[] | { error?: string };
     if (!response.ok) throw new Error((result as { error?: string }).error || "Could not load your activity.");
     setOrders(result as ActivityOrder[]);
     setStatus("ready");
@@ -948,7 +1022,7 @@ function ActivityPage() {
     setLoadingKeysOrder(orderId);
     try {
       const response = await fetch(`/api/account/orders/${encodeURIComponent(orderId)}`);
-      const result = await response.json() as { items?: RetrievedOrderKey[]; error?: string };
+      const result = await moneyJSON(response) as { items?: RetrievedOrderKey[]; error?: string };
       if (!response.ok) throw new Error(result.error || "Could not load purchased keys.");
       setOrderKeys(current => ({ ...current, [orderId]: result.items || [] }));
       setVisibleKeysOrder(orderId);
@@ -1014,7 +1088,7 @@ function ActivityPage() {
               {visibleKeysOrder === order.orderId && orderKeys[order.orderId] && <div className="purchased-keys">{orderKeys[order.orderId].map(item => <div className="purchased-key" key={item.id}><strong>{item.productName}</strong><code>{item.key}</code></div>)}</div>}
               {refundOrder === order.orderId ? <form className="report-form" onSubmit={(event) => submitRefund(event, order.orderId)}><label className="checkout-field">Refund request reason<textarea required maxLength={1000} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} placeholder="Tell us why you are requesting a refund" /></label><div className="report-actions"><button className="secondary-button" disabled={submitting}>{submitting ? "Sending…" : "Submit request"}</button><button type="button" className="report-cancel" onClick={() => setRefundOrder(null)}>Cancel</button></div></form> : <button type="button" className="report-open" onClick={() => { setError(""); setRefundOrder(order.orderId); }}>Request a refund</button>}
               <div className="activity-items">{order.items.map((item) => <article className="activity-item" key={item.id}>
-                  <div className="activity-item-heading"><span><strong>{item.productName}</strong><small>{item.platform} · {item.region} · {item.seller}</small></span><strong>{formatPrice(item.price, item.currency)}</strong></div>
+                  <div className="activity-item-heading"><span><strong>{item.productName}</strong><small>{item.platform} · {item.region} · {publicSeller(item.seller)}</small></span><strong>{formatPrice(item.price, item.currency)}</strong></div>
                   {item.reportStatus
                     ? <div className="report-status"><strong>Ticket #{item.reportId}</strong><span>Issue reported · {item.reportStatus.replace("_", " ")}</span>{item.reportNote && <p>Resolution: {item.reportNote}</p>}</div>
                     : <>
@@ -1048,7 +1122,7 @@ function SettingsPage() {
 
   useEffect(() => {
     fetch("/api/auth/me").then(async (response) => {
-      const result = await response.json() as { user?: Account; error?: string };
+      const result = await moneyJSON(response) as { user?: Account; error?: string };
       if (!response.ok) throw new Error(result.error || "Sign in to view settings.");
       setAccount(result.user ?? null);
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load settings."))
@@ -1114,7 +1188,7 @@ function AdminPage() {
   const loadReports = async (nextStatus = filterStatus, nextSearch = search) => {
     const params = new URLSearchParams({ status: nextStatus, q: nextSearch });
     const response = await fetch("/api/admin/reports?" + params.toString());
-    const result = await response.json() as AdminReport[] | { error?: string };
+    const result = await moneyJSON(response) as AdminReport[] | { error?: string };
     if (!response.ok) throw new Error((result as { error?: string }).error || "Could not load support tickets.");
     setReports(result as AdminReport[]);
     setStatus("ready");
@@ -1189,7 +1263,7 @@ function AdminPage() {
           <div className="admin-report-details">
             <p><strong>Buyer</strong><span>{report.buyer}</span></p>
             <p><strong>Item</strong><span>{report.product} · {report.platform} · {report.region}</span></p>
-            <p><strong>Seller</strong><span>{report.seller}</span></p>
+            <p><strong>Seller</strong><span>{publicSeller(report.seller)}</span></p>
             <p><strong>Issue</strong><span>{report.issueType.replaceAll("_", " ")}</span></p>
           </div>
           <blockquote>{report.message}</blockquote>
@@ -1216,7 +1290,7 @@ function ProductPage({ slug }: { slug: string }) {
     fetch("/api/products/" + encodeURIComponent(slug))
       .then((response) => {
         if (!response.ok) throw new Error("Product not found");
-        return response.json() as Promise<Product>;
+        return moneyJSON(response) as Promise<Product>;
       })
       .then((data) => {
         setProduct(data);
@@ -1224,6 +1298,20 @@ function ProductPage({ slug }: { slug: string }) {
       })
       .catch(() => setRequestStatus("error"));
   }, [slug]);
+
+  const [offers,setOffers] = useState<ComparedOffer[]>([]);
+  useEffect(() => {
+    if (!product) return;
+    let active = true;
+    fetch("/api/products/" + encodeURIComponent(product.slug) + "/offers")
+      .then(response => response.ok ? moneyJSON(response) as Promise<ComparedOffer[]> : Promise.reject())
+      .then(data => { if (active) setOffers(data); })
+      .catch(() => {
+        if (active) setOffers(product.offers.map(o => ({...o, previousPrice:null, priceChangePercent:null, available:true, sellerRating:null})));
+      });
+    return () => { active = false; };
+  }, [product]);
+  const featured = offers.find(offer => offer.available);
 
   const addOffer = (offerId: string) => {
     if (!product) return;
@@ -1248,27 +1336,34 @@ function ProductPage({ slug }: { slug: string }) {
       <section className="product-detail">
         <div className={"product-detail-cover cover--" + product.cover}>
           <ProductArtwork url={product.imageUrl} alt={`${product.name} cover art`} className="product-artwork product-detail-artwork" />
-          <span className="product-cover-kicker">{product.category}</span>
-          <strong>{product.name}</strong>
-          <span className="sample-stamp">DIGITAL LISTING</span>
         </div>
         <div className="product-summary">
-          <p className="section-kicker">DIGITAL GAME KEY</p>
           <h1 className="page-title">{product.name}</h1>
-          <p className="product-description">{product.description}</p>
-          <div className="product-attributes"><span>{product.platform}</span><span>{product.region}</span><span>{product.category}</span></div>
-          <div className="starting-price"><span>Starting from</span><strong>{formatPrice(product.price, product.currency)}</strong></div>
           <WishlistButton productSlug={product.slug} />
+          <div className="product-attributes">
+            <div><Icon name="region"/><strong>{product.region}</strong><small>Check the activation region of your chosen offer</small></div>
+            <div><Icon name="Games"/><strong>{product.platform}</strong><small>Platform</small></div>
+            <div><Icon name="key"/><strong>Digital key</strong><small>{product.category}</small></div>
+          </div>
+          <p className="product-description">{product.description}</p>
         </div>
+        <aside className="best-offer">
+          {featured && <>
+            <b>Featured offer</b>
+            <strong>{formatPrice(featured.price, featured.currency)}</strong>
+            <div className="featured-seller"><strong>{publicSeller(featured.seller)}</strong><small>{featured.region} · {featured.delivery}</small></div>
+            <button type="button" className="checkout-button" onClick={()=>addOffer(featured.id)}><Icon name="cart"/>Add to cart</button>
+          </>}
+          <a className="offer-jump" href="#offers-title">Compare offers ↓</a>
+        </aside>
       </section>
-
-      <ProductPriceAnalytics product={product} />
 
       <section className="offers-section" aria-labelledby="offers-title">
-        <div className="section-heading"><div><p className="section-kicker">COMPARE SELLERS</p><h2 id="offers-title">Available offers</h2></div><span className="result-count">{product.offers.length} offers</span></div>
+        <div className="section-heading"><div><p className="section-kicker">COMPARE SELLERS</p><h2 id="offers-title">Available offers</h2></div><span className="result-count">{product.offers.length} {product.offers.length===1?"offer":"offers"}</span></div>
         {notice && <p className="cart-notice" role="status">{notice} <a href="/cart">View cart</a></p>}
-        <SellerOfferList product={product} onAddOffer={addOffer} />
+        <SellerOfferList offers={offers} onAddOffer={addOffer} />
       </section>
+      <ProductPriceAnalytics product={product} />
       <ProductReviews product={product} />
     </main>
   );
@@ -1286,8 +1381,8 @@ function ProductPriceAnalytics({ product }: { product: Product }) {
     let active = true;
     setBusy(true); setError("");
     Promise.all([
-      fetch(`/api/products/${encodeURIComponent(product.slug)}/price-history?period=${period}`).then(r => { if (!r.ok) throw new Error("Could not load price history"); return r.json() as Promise<PricePoint[]>; }),
-      fetch(`/api/products/${encodeURIComponent(product.slug)}/price-statistics?period=${period}`).then(r => { if (!r.ok) throw new Error("Could not load price statistics"); return r.json() as Promise<PriceStats>; }),
+      fetch(`/api/products/${encodeURIComponent(product.slug)}/price-history?period=${period}`).then(r => { if (!r.ok) throw new Error("Could not load price history"); return moneyJSON(r) as Promise<PricePoint[]>; }),
+      fetch(`/api/products/${encodeURIComponent(product.slug)}/price-statistics?period=${period}`).then(r => { if (!r.ok) throw new Error("Could not load price statistics"); return moneyJSON(r) as Promise<PriceStats>; }),
       fetch(`/api/products/${encodeURIComponent(product.slug)}/price-insights?period=${period}`).then(r => { if (!r.ok) throw new Error("Could not load price insights"); return r.json() as Promise<{ insights: string[] }>; }),
     ]).then(([points, summary, hints]) => { if (active) { setHistory(points); setStats(summary); setInsights(hints.insights); } })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load price analytics"); })
@@ -1295,28 +1390,29 @@ function ProductPriceAnalytics({ product }: { product: Product }) {
     return () => { active = false; };
   }, [product.slug, period]);
 
-  const priceValues = history.flatMap(p => p.available ? [p.lowestPrice, p.averagePrice, p.highestPrice].filter((v): v is number => v !== null) : []);
-  const min = Math.min(...priceValues), max = Math.max(...priceValues), spread = max - min || max * .08 || 1;
+  const priceValues = history.flatMap(p => p.available ? [p.lowestPrice, p.averagePrice, p.highestPrice].filter((v): v is bigint => v !== null) : []);
+  const { min, max } = bounds(priceValues);
+  const chartY = (value: bigint) => 194 - Number(roundedRatio(value - min, 146n, max - min || 1n));
   const pointsFor = (key: "lowestPrice" | "averagePrice" | "highestPrice") => history.map((p, index) => {
     const value = p.available ? p[key] : null;
     if (value === null) return null;
     const x = history.length < 2 ? 50 : 50 + index * 700 / (history.length - 1);
-    const y = 206 - (value - (min - spread * .08)) / (spread * 1.16) * 170;
+    const y = chartY(value);
     return { x, y, value, date: new Date(p.recordedAt) };
   });
   const line = (key: "lowestPrice" | "averagePrice" | "highestPrice") => pointsFor(key).filter((p): p is NonNullable<typeof p> => p !== null).map(p => `${p.x},${p.y}`).join(" ");
   const hasData = history.some(p => p.available && p.lowestPrice !== null);
-  const money = (value: number | null | undefined) => value === null || value === undefined ? "—" : formatPrice(value, product.currency);
+  const money = (value: bigint | null | undefined) => value === null || value === undefined ? "—" : formatPrice(value, product.currency);
   return <section className="price-analytics" aria-labelledby="price-analytics-title">
     <div className="price-analytics-heading"><div><p className="section-kicker">PRICE HISTORY</p><h2 id="price-analytics-title">Track the price</h2><p>Recorded marketplace offers over time</p></div><label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option><option value="180d">180 days</option><option value="all">All history</option></select></label></div>
     {busy ? <div className="price-chart-state" role="status">Loading price history…</div> : error ? <div className="price-chart-state" role="alert">{error}</div> : !hasData ? <div className="price-chart-state">No recorded price history yet. Tracking begins with the first saved price observation.</div> : <>
-      <div className="price-chart-wrap"><div className="price-chart-ylabels"><span>{money(max)}</span><span>{money((max + min) / 2)}</span><span>{money(min)}</span></div><svg className="price-history-chart" viewBox="0 0 760 240" role="img" aria-label={`${product.name} marketplace low, average and high prices`}>
+      <div className="price-chart-wrap"><div className="price-chart-ylabels"><span>{money(max)}</span><span>{money(roundedRatio(max + min, 1n, 2n))}</span><span>{money(min)}</span></div><svg className="price-history-chart" viewBox="0 0 760 240" role="img" aria-label={`${product.name} marketplace low, average and high prices`}>
         {[36,121,206].map(y => <line key={y} x1="50" x2="750" y1={y} y2={y} className="price-chart-grid" />)}
         {visible.high && <polyline points={line("highestPrice")} className="price-line price-line-high" />}{visible.average && <polyline points={line("averagePrice")} className="price-line price-line-average" />}{visible.low && <polyline points={line("lowestPrice")} className="price-line price-line-low" />}
         {history.map((point,index) => {
           if(!point.available)return null;
           const x=history.length<2?50:50+index*700/(history.length-1);
-          return <g key={`${point.recordedAt}-${index}`}><title>{new Date(point.recordedAt).toLocaleString()}: low {money(point.lowestPrice)}, average {money(point.averagePrice)}, high {money(point.highestPrice)}</title>{([['lowestPrice','price-line-low',visible.low],['averagePrice','price-line-average',visible.average],['highestPrice','price-line-high',visible.high]] as const).map(([field,cls,show])=>{const value=point[field];if(!show||value===null)return null;const y=206-(value-(min-spread*.08))/(spread*1.16)*170;return <circle key={field} cx={x} cy={y} r="3" className={`price-dot ${cls}`}><title>{money(value)} · {new Date(point.recordedAt).toLocaleString()}</title></circle>;})}</g>;
+          return <g key={`${point.recordedAt}-${index}`}><title>{new Date(point.recordedAt).toLocaleString()}: low {money(point.lowestPrice)}, average {money(point.averagePrice)}, high {money(point.highestPrice)}</title>{([['lowestPrice','price-line-low',visible.low],['averagePrice','price-line-average',visible.average],['highestPrice','price-line-high',visible.high]] as const).map(([field,cls,show])=>{const value=point[field];if(!show||value===null)return null;const y=chartY(value);return <circle key={field} cx={x} cy={y} r="3" className={`price-dot ${cls}`}><title>{money(value)} · {new Date(point.recordedAt).toLocaleString()}</title></circle>;})}</g>;
         })}
       </svg><div className="price-chart-dates"><span>{new Date(history[0].recordedAt).toLocaleDateString()}</span><span>{new Date(history[history.length-1].recordedAt).toLocaleDateString()}</span></div></div>
       <div className="price-chart-legend"><label><input type="checkbox" checked={visible.low} onChange={e=>setVisible(v=>({...v,low:e.target.checked}))}/><i className="legend-low"/>Lowest</label><label><input type="checkbox" checked={visible.average} onChange={e=>setVisible(v=>({...v,average:e.target.checked}))}/><i className="legend-average"/>Average</label><label><input type="checkbox" checked={visible.high} onChange={e=>setVisible(v=>({...v,high:e.target.checked}))}/><i className="legend-high"/>Highest</label></div>
@@ -1326,12 +1422,10 @@ function ProductPriceAnalytics({ product }: { product: Product }) {
   </section>;
 }
 
-function SellerOfferList({ product, onAddOffer }: { product: Product; onAddOffer: (id: string) => void }) {
-  const [offers,setOffers]=useState<ComparedOffer[]>([]);
-  const [history,setHistory]=useState<Record<string,{price:number;currency:string;available:boolean;recordedAt:string}[]>>({});
-  useEffect(()=>{let active=true;fetch(`/api/products/${encodeURIComponent(product.slug)}/offers`).then(r=>r.ok?r.json() as Promise<ComparedOffer[]>:Promise.reject()).then(data=>{if(active)setOffers(data)}).catch(()=>{if(active)setOffers(product.offers.map(o=>({...o,previousPrice:null,priceChangePercent:null,available:true,sellerRating:null})))});return()=>{active=false}},[product.slug,product.offers]);
-  const toggleHistory=async(id:string)=>{if(history[id]){setHistory(v=>{const n={...v};delete n[id];return n})}else{try{const r=await fetch(`/api/offers/${encodeURIComponent(id)}/price-history?limit=20`);if(r.ok){const data=await r.json();setHistory(v=>({...v,[id]:data}))}}catch{}}};
-  return <div className="offer-list">{offers.map(offer=><article className="offer-comparison" key={offer.id}><div className="seller-mark" aria-hidden="true">{offer.seller.slice(0,1)}</div><div className="seller-info"><strong>{offer.seller}</strong><span>{offer.region} · {offer.delivery}</span><small>{offer.sellerRating===null?"No rating yet":`Seller rating ${offer.sellerRating.toFixed(1)}/5`}</small></div><div className="offer-price-comparison"><strong>{formatPrice(offer.price,offer.currency)}</strong><small>{offer.previousPrice===null?"No earlier price recorded":`Previous ${formatPrice(offer.previousPrice,offer.currency)}${offer.priceChangePercent===null?"":` · ${offer.priceChangePercent>0?"+":""}${offer.priceChangePercent.toFixed(1)}%`}`}</small></div><span className={offer.available?"offer-availability":"offer-availability unavailable"}>{offer.available?"Available":"Unavailable"}</span><button className="offer-history-toggle" type="button" onClick={()=>void toggleHistory(offer.id)}>{history[offer.id]?"Hide history":"Price history"}</button><button className="secondary-button offer-add" type="button" disabled={!offer.available} onClick={()=>onAddOffer(offer.id)}>Add</button>{history[offer.id]&&<div className="offer-history-items">{history[offer.id].map((p,i)=><span key={`${p.recordedAt}-${i}`}>{formatPrice(p.price,p.currency)} · {new Date(p.recordedAt).toLocaleString()} · {p.available?"Available":"Removed"}</span>)}</div>}</article>)}</div>;
+function SellerOfferList({ offers, onAddOffer }: { offers: ComparedOffer[]; onAddOffer: (id: string) => void }) {
+  const [history,setHistory]=useState<Record<string,{price:bigint;currency:string;available:boolean;recordedAt:string}[]>>({});
+  const toggleHistory=async(id:string)=>{if(history[id]){setHistory(v=>{const n={...v};delete n[id];return n})}else{try{const r=await fetch(`/api/offers/${encodeURIComponent(id)}/price-history?limit=20`);if(r.ok){const data=await moneyJSON(r);setHistory(v=>({...v,[id]:data}))}}catch{}}};
+  return <div className="offer-list">{offers.map(offer=><article className="offer-comparison" key={offer.id}><div className="seller-mark" aria-hidden="true">{publicSeller(offer.seller).slice(0,1)}</div><div className="seller-info"><strong>{publicSeller(offer.seller)}</strong><span>{offer.region} · {offer.delivery}</span><small>{offer.sellerRating===null?"No rating yet":`Seller rating ${offer.sellerRating.toFixed(1)}/5`}</small></div><div className="offer-price-comparison"><strong>{formatPrice(offer.price,offer.currency)}</strong><small>{offer.previousPrice===null?"No earlier price recorded":`Previous ${formatPrice(offer.previousPrice,offer.currency)}${offer.priceChangePercent===null?"":` · ${offer.priceChangePercent>0?"+":""}${offer.priceChangePercent.toFixed(1)}%`}`}</small></div><span className={offer.available?"offer-availability":"offer-availability unavailable"}>{offer.available?"Available":"Unavailable"}</span><button className="offer-history-toggle" type="button" onClick={()=>void toggleHistory(offer.id)}>{history[offer.id]?"Hide history":"Price history"}</button><button className="secondary-button offer-add" type="button" disabled={!offer.available} onClick={()=>onAddOffer(offer.id)}>Add to cart</button>{history[offer.id]&&<div className="offer-history-items">{history[offer.id].map((p,i)=><span key={`${p.recordedAt}-${i}`}>{formatPrice(p.price,p.currency)} · {new Date(p.recordedAt).toLocaleString()} · {p.available?"Available":"Removed"}</span>)}</div>}</article>)}</div>;
 }
 
 function ProductReviews({ product }: { product: Product }) {
@@ -1374,7 +1468,7 @@ function SearchPage() {
       .then((response) => {
         if (!response.ok) throw new Error("Search request failed");
         setTotal(Number(response.headers.get("X-Total-Count") || 0));
-        return response.json() as Promise<Product[]>;
+        return moneyJSON(response) as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
@@ -1387,9 +1481,9 @@ function SearchPage() {
   return (
     <main className="page-width inner-page">
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>Search</span></div>
-      <div className="page-title-row"><div><p className="section-kicker">SEARCH THE MARKETPLACE</p><h1 className="page-title">{query ? "Results for “" + query + "”" : "Search games"}</h1></div><span className="result-count">{requestStatus === "ready" ? total + " results" : ""}</span></div>
+      <div className="page-title-row"><div><p className="section-kicker">SEARCH THE MARKETPLACE</p><h1 className="page-title">{query ? "Results for “" + query + "”" : "Search games"}</h1></div><span className="result-count">{requestStatus === "ready" ? total + (total===1?" result":" results") : ""}</span></div>
       {requestStatus === "loading" && <div className="catalog-message">Searching products…</div>}
-      {requestStatus === "error" && <div className="catalog-message catalog-message--error">Search is unavailable. Start the Go server and try again.</div>}
+      {requestStatus === "error" && <div className="catalog-message catalog-message--error">Search is temporarily unavailable. Please try again.</div>}
       {requestStatus === "ready" && !query && <div className="catalog-message">Enter a game name in the search bar above.</div>}
       {requestStatus === "ready" && query && products.length === 0 && <div className="catalog-message">No matching products yet. Try a shorter name or check the spelling.</div>}
       {requestStatus === "ready" && products.length > 0 && <div className="store-grid search-grid">{products.map((product) => <ProductCard key={product.slug} product={product} />)}</div>}
@@ -1407,7 +1501,7 @@ function CartPage() {
     fetch("/api/products")
       .then((response) => {
         if (!response.ok) throw new Error("Could not load cart products");
-        return response.json() as Promise<Product[]>;
+        return moneyJSON(response) as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
@@ -1421,7 +1515,7 @@ function CartPage() {
     const offer = product?.offers.find((item) => item.id === line.offerId);
     return product && offer ? [{ line, product, offer }] : [];
   });
-  const total = entries.reduce((sum, entry) => sum + entry.offer.price, 0);
+  const total = entries.reduce((sum, entry) => sum + entry.offer.price, 0n);
 
   const removeLine = (line: CartLine) => {
     const next = cart.filter((item) => item.productSlug !== line.productSlug || item.offerId !== line.offerId);
@@ -1432,7 +1526,7 @@ function CartPage() {
   return (
     <main className="page-width inner-page">
       <div className="breadcrumbs"><a href="/">Home</a><span>›</span><span>Cart</span></div>
-      <div className="page-title-row"><div><p className="section-kicker">YOUR SELECTION</p><h1 className="page-title">Shopping cart</h1></div><span className="result-count">{cart.length} items</span></div>
+      <div className="page-title-row"><div><p className="section-kicker">YOUR SELECTION</p><h1 className="page-title">Shopping cart</h1></div><span className="result-count">{cart.length} {cart.length===1?"item":"items"}</span></div>
       {requestStatus === "loading" && <div className="catalog-message">Loading cart…</div>}
       {requestStatus === "error" && <div className="catalog-message catalog-message--error">The product API is unavailable. Start the Go server to load your cart.</div>}
       {requestStatus === "ready" && entries.length === 0 && <div className="catalog-message">Your cart is empty. <a href="/store">Browse the store.</a></div>}
@@ -1442,7 +1536,7 @@ function CartPage() {
             {entries.map(({ line, product, offer }) => (
               <article className="cart-item" key={line.productSlug + ":" + line.offerId}>
                 <div className={"cart-cover cover--" + product.cover}><ProductArtwork url={product.imageUrl} alt="" className="product-artwork" /><strong>{product.name}</strong></div>
-                <div className="cart-item-info"><strong>{product.name}</strong><span>{offer.seller} · {offer.region}</span><button type="button" className="remove-button" onClick={() => removeLine(line)}>Remove</button></div>
+                <div className="cart-item-info"><strong>{product.name}</strong><span>{publicSeller(offer.seller)} · {offer.region}</span><button type="button" className="remove-button" onClick={() => removeLine(line)}>Remove</button></div>
                 <strong className="offer-price">{formatPrice(offer.price, offer.currency)}</strong>
               </article>
             ))}
@@ -1462,6 +1556,7 @@ function CartPage() {
 
 function CheckoutPage() {
   const [cart] = useState<CartLine[]>(() => getCart());
+  const submittingRef = useRef(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [requestStatus, setRequestStatus] = useState<RequestStatus>("loading");
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
@@ -1479,7 +1574,7 @@ function CheckoutPage() {
           return;
         }
         if (!response.ok) throw new Error("Could not verify your account");
-        const result = await response.json() as { user: Account };
+        const result = await moneyJSON(response) as { user: Account };
         setUser(result.user);
         setAuthStatus("signed-in");
       })
@@ -1488,7 +1583,7 @@ function CheckoutPage() {
     fetch("/api/products")
       .then((response) => {
         if (!response.ok) throw new Error("Could not load checkout products");
-        return response.json() as Promise<Product[]>;
+        return moneyJSON(response) as Promise<Product[]>;
       })
       .then((data) => {
         setProducts(data);
@@ -1502,27 +1597,47 @@ function CheckoutPage() {
     const offer = product?.offers.find((item) => item.id === line.offerId);
     return product && offer ? [{ line, product, offer }] : [];
   });
-  const total = entries.reduce((sum, entry) => sum + entry.offer.price, 0);
+  const total = entries.reduce((sum, entry) => sum + entry.offer.price, 0n);
+
+  const attemptSlot = "eneba-checkout:" + user?.id + ":" + JSON.stringify(cart);
+  const pending = user && localStorage.getItem(attemptSlot);
+  const missingOffers = entries.length !== cart.length;
 
   const completeCheckout = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!user || !acknowledgePlatformRegion || submittingRef.current || order) return;
+    submittingRef.current = true;
     setError("");
     setSubmitting(true);
     try {
+      // Coordinate tabs before sending. A lost response leaves the same key available on reload.
+      const key = await navigator.locks.request("eneba-checkout", () => {
+        if (JSON.stringify(getCart()) !== JSON.stringify(cart)) throw new Error("Cart changed. Refresh checkout.");
+        const saved = localStorage.getItem(attemptSlot);
+        if (saved) return saved;
+        if (missingOffers) throw new Error("An offer is unavailable. Review your cart.");
+        const created = crypto.randomUUID();
+        localStorage.setItem(attemptSlot, created);
+        return created;
+      });
       const response = await fetch("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({ items: cart, acknowledgePlatformRegion }),
       });
-      const result = await response.json();
+      const result = await moneyJSON(response);
       if (!response.ok) throw new Error(result.error || "Checkout could not be completed");
       const completedOrder = result as Order;
       setOrder(completedOrder);
       window.dispatchEvent(new CustomEvent("walletchange", { detail: completedOrder.balance }));
-      saveCart([]);
+      if (localStorage.getItem(attemptSlot) === key) {
+        if (JSON.stringify(getCart()) === JSON.stringify(cart)) saveCart([]);
+        localStorage.removeItem(attemptSlot);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Checkout could not be completed");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -1538,7 +1653,7 @@ function CheckoutPage() {
           <div className="delivered-keys">
             {order.items.map((item, index) => (
               <article className="delivered-key" key={order.orderId + "-" + index}>
-                <div><strong>{item.productName}</strong><span>{item.platform} · {item.region} · {item.seller} · {formatPrice(item.price, item.currency)}</span></div>
+                <div><strong>{item.productName}</strong><span>{item.platform} · {item.region} · {publicSeller(item.seller)} · {formatPrice(item.price, item.currency)}</span></div>
                 <code>{item.key}</code>
               </article>
             ))}
@@ -1580,26 +1695,29 @@ function CheckoutPage() {
       <div className="page-title-row"><div><p className="section-kicker">SIMULATED PAYMENT</p><h1 className="page-title">Checkout</h1><p className="page-subtitle">No real payment is processed.</p></div></div>
       {requestStatus === "loading" && <div className="catalog-message">Loading checkout…</div>}
       {requestStatus === "error" && <div className="catalog-message catalog-message--error">The product API is unavailable. Start the Go server to continue.</div>}
-      {requestStatus === "ready" && entries.length === 0 && <div className="catalog-message">Your cart is empty. <a href="/store">Browse the store.</a></div>}
-      {requestStatus === "ready" && entries.length > 0 && (
+      {requestStatus === "ready" && cart.length === 0 && <div className="catalog-message">Your cart is empty. <a href="/store">Browse the store.</a></div>}
+      {requestStatus === "ready" && cart.length > 0 && (
         <div className="checkout-layout">
           <form className="checkout-form" onSubmit={completeCheckout}>
-            <h2>Signed in as {user?.email}</h2>
-            <p className="page-subtitle">Balance: {formatPrice(user?.balance ?? 0, "EUR")} · <a href="/wallet">Add balance</a></p>
+            <h2>Payment method</h2>
+            <div className="payment-wallet"><Icon name="E-money"/><div><strong>My wallet</strong><small>Signed in as {user?.email}</small></div>
+              <div><strong>{formatPrice(user?.balance ?? 0n, "EUR")}</strong><a href="/wallet">Add balance</a></div>
+            </div>
             <label className="checkout-confirm">
               <input type="checkbox" required checked={acknowledgePlatformRegion} onChange={(event) => setAcknowledgePlatformRegion(event.target.checked)} />
               <span>I understand each digital key is for the platform/console and region listed in the order summary. I’ve checked they match what I can use.</span>
             </label>
             {error && <p className="checkout-error" role="alert">{error}</p>}
-            <button type="submit" className="checkout-button" disabled={submitting || !acknowledgePlatformRegion}>{submitting ? "Completing demo order…" : "Complete simulated checkout"}</button>
+            <button type="submit" className="checkout-button" disabled={submitting || !acknowledgePlatformRegion || (missingOffers && !pending)}>{submitting ? "Completing demo order…" : pending ? "Retry checkout" : "Complete simulated checkout"}</button>
             <p className="demo-caption">This demo does not collect card details or charge money.</p>
           </form>
           <aside className="order-summary">
             <h2>Order summary</h2>
             {entries.map(({ line, product, offer }) => (
-              <div className="summary-line" key={line.productSlug + ":" + line.offerId}><span>{product.name}<small>{product.platform} · {offer.region} · {offer.seller}</small></span><strong>{formatPrice(offer.price, offer.currency)}</strong></div>
+              <div className="summary-line" key={line.productSlug + ":" + line.offerId}><ProductArtwork url={product.imageUrl} alt="" className="summary-art"/><span>{product.name}<small>{product.platform} · {offer.region} · {publicSeller(offer.seller)}</small></span><strong>{formatPrice(offer.price, offer.currency)}</strong></div>
             ))}
-            <div className="summary-total"><span>Total</span><strong>{formatPrice(total, "EUR")}</strong></div>
+            {missingOffers ? <p role="alert">{pending ? "An offer is no longer listed. Retry the original checkout to recover a completed order." : "An offer is unavailable. Review your cart."}</p> :
+              <div className="summary-total"><span>Total</span><strong>{formatPrice(total, "EUR")}</strong></div>}
           </aside>
         </div>
       )}
@@ -1637,7 +1755,7 @@ export default function App() {
 
   return (
     <div className={"storefront" + (isHome ? " storefront--home" : "")}>
-      <SiteHeader isHome={isHome} />
+      <SiteHeader />
       {page}
       <SiteFooter status={apiStatus} />
     </div>

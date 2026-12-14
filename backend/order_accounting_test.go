@@ -22,26 +22,26 @@ func accountingTestDB(t *testing.T) *sql.DB {
 	}
 	adminConfig, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	adminDB := stdlib.OpenDB(*adminConfig)
 	if err := adminDB.Ping(); err != nil {
 		adminDB.Close()
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	var databaseName string
 	if err := adminDB.QueryRow(`SELECT current_database()`).Scan(&databaseName); err != nil {
 		adminDB.Close()
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	if !strings.Contains(strings.ToLower(databaseName), "test") {
 		adminDB.Close()
-		t.Fatalf("refusing to create an isolated schema in database %q; database name must contain 'test'", databaseName)
+		t.Fatal("refusing to use a database without test in its name")
 	}
 	schema := fmt.Sprintf("accounting_test_%d", time.Now().UnixNano())
 	if _, err := adminDB.Exec(`CREATE SCHEMA ` + schema); err != nil {
 		adminDB.Close()
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	t.Cleanup(func() {
 		_, _ = adminDB.Exec(`DROP SCHEMA ` + schema + ` CASCADE`)
@@ -50,18 +50,18 @@ func accountingTestDB(t *testing.T) *sql.DB {
 
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	config.RuntimeParams["search_path"] = schema + ",public"
 	db := stdlib.OpenDB(*config)
 	t.Cleanup(func() { _ = db.Close() })
 	if err := migrateDatabase(context.Background(), db); err != nil {
-		t.Fatal(err)
+		t.Fatal("test database setup failed")
 	}
 	return db
 }
 
-func accountingFixture(t *testing.T, db *sql.DB, sellerBalance float64) (buyerID, sellerID, adminID, refundID int64) {
+func accountingFixture(t *testing.T, db *sql.DB, sellerBalance Money) (buyerID, sellerID, adminID, refundID int64) {
 	t.Helper()
 	ctx := context.Background()
 	if err := db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash,balance) VALUES('buyer@test.invalid','hash',3) RETURNING id`).Scan(&buyerID); err != nil {
@@ -99,7 +99,7 @@ func accountingFixture(t *testing.T, db *sql.DB, sellerBalance float64) (buyerID
 
 func TestApproveRefundReversesWalletAndOrderAtomically(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 10)
+	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 1000)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestApproveRefundReversesWalletAndOrderAtomically(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountingState(t, db, buyerID, sellerID, 13, 0, "refunded", "approved", 1, 1)
+	assertAccountingState(t, db, buyerID, sellerID, 1300, 0, "refunded", "approved", 1, 1)
 	var soldOrder sql.NullString
 	if err := db.QueryRow(`SELECT sold_order_id FROM offer_inventory WHERE offer_id='test-offer'`).Scan(&soldOrder); err != nil || !soldOrder.Valid {
 		t.Fatalf("delivered key should remain consumed: soldOrder=%v err=%v", soldOrder, err)
@@ -119,7 +119,7 @@ func TestApproveRefundReversesWalletAndOrderAtomically(t *testing.T) {
 
 func TestRefundWithInsufficientSellerBalanceRollsBack(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 2)
+	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 200)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -134,12 +134,12 @@ func TestRefundWithInsufficientSellerBalanceRollsBack(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountingState(t, db, buyerID, sellerID, 3, 2, "completed", "pending", 0, 0)
+	assertAccountingState(t, db, buyerID, sellerID, 300, 200, "completed", "pending", 0, 0)
 }
 
 func TestRefundCannotBeProcessedTwice(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 10)
+	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 1000)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -159,12 +159,12 @@ func TestRefundCannotBeProcessedTwice(t *testing.T) {
 		t.Fatalf("expected already-resolved error, got %v", err)
 	}
 	_ = tx.Rollback()
-	assertAccountingState(t, db, buyerID, sellerID, 13, 0, "refunded", "approved", 1, 1)
+	assertAccountingState(t, db, buyerID, sellerID, 1300, 0, "refunded", "approved", 1, 1)
 }
 
 func TestDuplicateRefundRequestIsRejected(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, _, _, _ := accountingFixture(t, db, 10)
+	buyerID, _, _, _ := accountingFixture(t, db, 1000)
 	_, err := db.Exec(`INSERT INTO refund_requests(order_id,user_id,reason) VALUES('EN-ACCOUNTING-TEST',$1,'duplicate')`, buyerID)
 	if err == nil {
 		t.Fatal("expected the unique order and buyer constraint to reject a duplicate refund request")
@@ -173,7 +173,7 @@ func TestDuplicateRefundRequestIsRejected(t *testing.T) {
 
 func TestRejectingRefundDoesNotChangeWalletOrOrder(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 10)
+	buyerID, sellerID, adminID, refundID := accountingFixture(t, db, 1000)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -184,12 +184,12 @@ func TestRejectingRefundDoesNotChangeWalletOrOrder(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountingState(t, db, buyerID, sellerID, 3, 10, "completed", "rejected", 0, 0)
+	assertAccountingState(t, db, buyerID, sellerID, 300, 1000, "completed", "rejected", 0, 0)
 }
 
 func TestCancellationWithInsufficientSellerBalanceRollsBack(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, _, _ := accountingFixture(t, db, 2)
+	buyerID, sellerID, _, _ := accountingFixture(t, db, 200)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -201,12 +201,12 @@ func TestCancellationWithInsufficientSellerBalanceRollsBack(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountingState(t, db, buyerID, sellerID, 3, 2, "completed", "pending", 0, 0)
+	assertAccountingState(t, db, buyerID, sellerID, 300, 200, "completed", "pending", 0, 0)
 }
 
 func TestCancellationReversesFundsRejectsPendingRefundAndIsOneTime(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, _, refundID := accountingFixture(t, db, 10)
+	buyerID, sellerID, _, refundID := accountingFixture(t, db, 1000)
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -229,12 +229,12 @@ func TestCancellationReversesFundsRejectsPendingRefundAndIsOneTime(t *testing.T)
 		t.Fatalf("expected repeated cancellation to be rejected, got %v", err)
 	}
 	_ = tx.Rollback()
-	assertAccountingState(t, db, buyerID, sellerID, 13, 0, "cancelled", "rejected", 1, 1)
+	assertAccountingState(t, db, buyerID, sellerID, 1300, 0, "cancelled", "rejected", 1, 1)
 }
 
-func assertAccountingState(t *testing.T, db *sql.DB, buyerID, sellerID int64, buyerBalance, sellerBalance float64, orderStatus, refundStatus string, refunds, reversals int) {
+func assertAccountingState(t *testing.T, db *sql.DB, buyerID, sellerID int64, buyerBalance, sellerBalance Money, orderStatus, refundStatus string, refunds, reversals int) {
 	t.Helper()
-	var gotBuyer, gotSeller float64
+	var gotBuyer, gotSeller Money
 	if err := db.QueryRow(`SELECT balance FROM users WHERE id=$1`, buyerID).Scan(&gotBuyer); err != nil {
 		t.Fatal(err)
 	}

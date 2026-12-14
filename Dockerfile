@@ -7,7 +7,7 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm build
 
-FROM golang:1.24-alpine AS backend-build
+FROM golang:1.27.5-alpine AS backend-build
 
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./

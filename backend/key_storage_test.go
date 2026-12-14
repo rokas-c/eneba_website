@@ -62,7 +62,7 @@ func TestKeyCipherAuthenticatesCiphertext(t *testing.T) {
 
 func TestOrderKeyMigrationOwnershipAndAPIExposure(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, _, _ := accountingFixture(t, db, 10)
+	buyerID, sellerID, _, _ := accountingFixture(t, db, 1000)
 	var otherBuyerID int64
 	if err := db.QueryRow(`INSERT INTO users(email,password_hash) VALUES('other@test.invalid','hash') RETURNING id`).Scan(&otherBuyerID); err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestOrderKeyMigrationOwnershipAndAPIExposure(t *testing.T) {
 
 func TestLegacyOfferKeyMigrationRollsBackOnFailureAndCanRetry(t *testing.T) {
 	db := accountingTestDB(t)
-	accountingFixture(t, db, 10)
+	accountingFixture(t, db, 1000)
 	if _, err := db.Exec(`UPDATE offers SET key_code='LEGACY-ROLLBACK-KEY' WHERE id='test-offer'`); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestLegacyOfferKeyMigrationRollsBackOnFailureAndCanRetry(t *testing.T) {
 
 func TestLegacyOfferKeyMigrationSkipsPreviouslyImportedKey(t *testing.T) {
 	db := accountingTestDB(t)
-	accountingFixture(t, db, 10)
+	accountingFixture(t, db, 1000)
 	cipher := testKeyCipher(t, 13)
 	if _, err := db.Exec(`UPDATE offers SET key_code='ALREADY-IMPORTED-KEY' WHERE id='test-offer'`); err != nil {
 		t.Fatal(err)
@@ -341,7 +341,7 @@ func TestFreshDatabaseStartupKeyMigrations(t *testing.T) {
 
 func TestCreateSellerListingEncryptsKeysAndDoesNotReturnThem(t *testing.T) {
 	db := accountingTestDB(t)
-	buyerID, sellerID, _, _ := accountingFixture(t, db, 10)
+	buyerID, sellerID, _, _ := accountingFixture(t, db, 1000)
 	cipher := testKeyCipher(t, 11)
 	request := authenticatedTestRequest(t, db, sellerID, http.MethodPost, "/api/seller/listings", strings.NewReader(`{"productSlug":"test-game","region":"EU","price":12,"keyCodes":"NEW-SECRET-KEY"}`))
 	recorder := httptest.NewRecorder()
@@ -371,6 +371,7 @@ func TestCreateSellerListingEncryptsKeysAndDoesNotReturnThem(t *testing.T) {
 	}
 	checkoutBody := strings.NewReader(`{"items":[{"productSlug":"test-game","offerId":"` + listing.ID + `"}],"acknowledgePlatformRegion":true}`)
 	checkoutRequest := authenticatedTestRequest(t, db, buyerID, http.MethodPost, "/api/checkout", checkoutBody)
+	checkoutRequest.Header.Set("Idempotency-Key", "storage-test")
 	checkoutResponse := httptest.NewRecorder()
 	checkoutHandler(db, cipher).ServeHTTP(checkoutResponse, checkoutRequest)
 	if checkoutResponse.Code != http.StatusOK {

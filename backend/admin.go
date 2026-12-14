@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -14,21 +13,21 @@ import (
 )
 
 type adminReport struct {
-	ID        int64     `json:"id"`
-	OrderID   string    `json:"orderId"`
-	Buyer     string    `json:"buyer"`
-	Product   string    `json:"product"`
-	Platform  string    `json:"platform"`
-	Seller    string    `json:"seller"`
-	Region    string    `json:"region"`
-	Price     float64   `json:"price"`
-	Currency  string    `json:"currency"`
-	IssueType string    `json:"issueType"`
-	Message   string    `json:"message"`
-	Status    string    `json:"status"`
-	AdminNote string    `json:"adminNote"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID        int64            `json:"id"`
+	OrderID   string           `json:"orderId"`
+	Buyer     string           `json:"buyer"`
+	Product   string           `json:"product"`
+	Platform  string           `json:"platform"`
+	Seller    publicSellerName `json:"seller"`
+	Region    string           `json:"region"`
+	Price     Money            `json:"price"`
+	Currency  string           `json:"currency"`
+	IssueType string           `json:"issueType"`
+	Message   string           `json:"message"`
+	Status    string           `json:"status"`
+	AdminNote string           `json:"adminNote"`
+	CreatedAt time.Time        `json:"createdAt"`
+	UpdatedAt time.Time        `json:"updatedAt"`
 }
 
 func adminReportsHandler(db *sql.DB) http.HandlerFunc {
@@ -92,14 +91,11 @@ func updateAdminReportHandler(db *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ticket id"})
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4*1024)
 		var request struct {
 			Status string `json:"status"`
 			Note   string `json:"note"`
 		}
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeStrictJSON(w, r, &request, 16*1024); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter ticket updates"})
 			return
 		}
@@ -112,7 +108,7 @@ func updateAdminReportHandler(db *sql.DB) http.HandlerFunc {
 			resolved_by = CASE WHEN $1 = 'resolved' THEN CAST($3 AS BIGINT) ELSE NULL::BIGINT END, updated_at = NOW()
 			WHERE id = $4`, request.Status, request.Note, admin.ID, reportID)
 		if err != nil {
-			log.Printf("update support ticket %d: %v", reportID, err)
+			log.Printf("update support ticket %d failed", reportID)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not update ticket"})
 			return
 		}
@@ -170,14 +166,23 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		}
 		var result = map[string]any{}
 		queries := map[string]string{
-			"revenue": `SELECT COALESCE(SUM(total),0) FROM orders WHERE order_status='completed'`,
+			"revenue": `SELECT COALESCE(SUM(total),0.00)::text FROM orders WHERE order_status='completed'`,
 			"orders":  `SELECT COUNT(*) FROM orders`, "pendingOrders": `SELECT COUNT(*) FROM orders WHERE order_status='pending'`, "users": `SELECT COUNT(*) FROM users`,
 			"sellers":  `SELECT COUNT(*) FROM users WHERE role='key_seller' AND account_status='active'`,
 			"products": `SELECT COUNT(*) FROM products`, "pendingRefunds": `SELECT COUNT(*) FROM refund_requests WHERE status='pending'`,
 			"pendingProducts": `SELECT COUNT(*) FROM products WHERE moderation_status='pending'`,
 		}
 		for key, query := range queries {
-			var n float64
+			var n int64
+			if key == "revenue" {
+				var revenue string
+				if err := db.QueryRowContext(r.Context(), query).Scan(&revenue); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "could not load revenue"})
+					return
+				}
+				result[key] = revenue
+				continue
+			}
 			if err := db.QueryRowContext(r.Context(), query).Scan(&n); err != nil {
 				writeJSON(w, 500, map[string]string{"error": "could not load dashboard"})
 				return
@@ -188,11 +193,11 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		var chartQuery string
 		switch period {
 		case "weekly":
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('week',CURRENT_DATE)::date - INTERVAL '11 weeks',DATE_TRUNC('week',CURRENT_DATE)::date,INTERVAL '1 week') day LEFT JOIN orders ON DATE_TRUNC('week',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0.00)::text FROM generate_series(DATE_TRUNC('week',CURRENT_DATE)::date - INTERVAL '11 weeks',DATE_TRUNC('week',CURRENT_DATE)::date,INTERVAL '1 week') day LEFT JOIN orders ON DATE_TRUNC('week',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
 		case "monthly":
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(DATE_TRUNC('month',CURRENT_DATE)::date - INTERVAL '11 months',DATE_TRUNC('month',CURRENT_DATE)::date,INTERVAL '1 month') day LEFT JOIN orders ON DATE_TRUNC('month',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0.00)::text FROM generate_series(DATE_TRUNC('month',CURRENT_DATE)::date - INTERVAL '11 months',DATE_TRUNC('month',CURRENT_DATE)::date,INTERVAL '1 month') day LEFT JOIN orders ON DATE_TRUNC('month',orders.created_at)=day AND order_status='completed' GROUP BY day ORDER BY day`
 		default:
-			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0) FROM generate_series(CURRENT_DATE - 6,CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN orders ON DATE(orders.created_at)=DATE(day) AND order_status='completed' GROUP BY day ORDER BY day`
+			chartQuery = `SELECT TO_CHAR(day,'YYYY-MM-DD'),COALESCE(SUM(total),0.00)::text FROM generate_series(CURRENT_DATE - 6,CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN orders ON DATE(orders.created_at)=DATE(day) AND order_status='completed' GROUP BY day ORDER BY day`
 			period = "daily"
 		}
 		rows, err := db.QueryContext(r.Context(), chartQuery)
@@ -203,7 +208,7 @@ func adminOverviewHandler(db *sql.DB) http.HandlerFunc {
 		chart := make([]map[string]any, 0)
 		for rows.Next() {
 			var day string
-			var value float64
+			var value string
 			if rows.Scan(&day, &value) == nil {
 				chart = append(chart, map[string]any{"date": day, "revenue": value})
 			}
@@ -305,7 +310,7 @@ func updateAdminUserHandler(db *sql.DB) http.HandlerFunc {
 			Role   string `json:"role"`
 			Status string `json:"status"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil {
+		if decodeStrictJSON(w, r, &body, 16*1024) != nil {
 			writeJSON(w, 400, map[string]string{"error": "invalid update"})
 			return
 		}
@@ -356,7 +361,7 @@ func adminProductsHandler(db *sql.DB) http.HandlerFunc {
 		}
 		limit, offset, q := pageParams(r)
 		status := r.URL.Query().Get("status")
-		rows, err := db.QueryContext(r.Context(), `SELECT p.slug,p.name,p.platform,p.region,p.moderation_status,COALESCE((SELECT string_agg(DISTINCT COALESCE(u.email,o.seller), ', ') FROM offers o LEFT JOIN users u ON u.id=o.seller_id WHERE o.product_slug=p.slug),''),p.price,p.currency FROM products p WHERE ($1='' OR p.name ILIKE '%'||$1||'%' OR p.slug ILIKE '%'||$1||'%') AND ($2='' OR p.moderation_status=$2) ORDER BY p.name LIMIT $3 OFFSET $4`, q, status, limit, offset)
+		rows, err := db.QueryContext(r.Context(), `SELECT p.slug,p.name,p.platform,p.region,p.moderation_status,COALESCE((SELECT string_agg(DISTINCT o.seller, ', ') FROM public_offers o WHERE o.product_slug=p.slug),''),p.price,p.currency FROM products p WHERE ($1='' OR p.name ILIKE '%'||$1||'%' OR p.slug ILIKE '%'||$1||'%') AND ($2='' OR p.moderation_status=$2) ORDER BY p.name LIMIT $3 OFFSET $4`, q, status, limit, offset)
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "could not load products"})
 			return
@@ -365,7 +370,7 @@ func adminProductsHandler(db *sql.DB) http.HandlerFunc {
 		out := make([]map[string]any, 0)
 		for rows.Next() {
 			var slug, name, platform, region, status, seller string
-			var price float64
+			var price Money
 			var currency string
 			if rows.Scan(&slug, &name, &platform, &region, &status, &seller, &price, &currency) == nil {
 				out = append(out, map[string]any{"slug": slug, "name": name, "platform": platform, "region": region, "status": status, "seller": seller, "price": price, "currency": currency})
@@ -385,7 +390,7 @@ func updateAdminProductHandler(db *sql.DB) http.HandlerFunc {
 		var body struct {
 			Status string `json:"status"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Status != "approved" && body.Status != "pending" && body.Status != "rejected" {
+		if decodeStrictJSON(w, r, &body, 16*1024) != nil || body.Status != "approved" && body.Status != "pending" && body.Status != "rejected" {
 			writeJSON(w, 400, map[string]string{"error": "choose a valid moderation status"})
 			return
 		}
@@ -432,7 +437,7 @@ func adminOrdersHandler(db *sql.DB) http.HandlerFunc {
 		out := make([]map[string]any, 0)
 		for rows.Next() {
 			var id, email, status, payment, items, currency string
-			var total float64
+			var total Money
 			var created time.Time
 			if rows.Scan(&id, &email, &total, &currency, &status, &payment, &created, &items) == nil {
 				out = append(out, map[string]any{"id": id, "customer": email, "total": total, "currency": currency, "status": status, "paymentStatus": payment, "createdAt": created, "items": items})
@@ -461,6 +466,10 @@ func cancelAdminOrderHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		if err := reverseCompletedOrder(r.Context(), tx, id, buyerID, "cancelled"); err != nil {
+			if errors.Is(err, errWalletLimit) {
+				writeJSON(w, 409, map[string]string{"error": "refund would exceed the buyer wallet limit"})
+				return
+			}
 			if errors.Is(err, errSellerInsufficientFunds) {
 				writeJSON(w, 409, map[string]string{"error": "cannot cancel because a seller no longer has enough wallet balance to reverse the proceeds"})
 			} else if errors.Is(err, errOrderNotReversible) {
@@ -549,7 +558,7 @@ func updateAdminRefundHandler(db *sql.DB) http.HandlerFunc {
 			Status string `json:"status"`
 			Note   string `json:"note"`
 		}
-		if err != nil || id < 1 || json.NewDecoder(r.Body).Decode(&body) != nil || (body.Status != "approved" && body.Status != "rejected") || utf8.RuneCountInString(body.Note) > 2000 {
+		if err != nil || id < 1 || decodeStrictJSON(w, r, &body, 16*1024) != nil || (body.Status != "approved" && body.Status != "rejected") || utf8.RuneCountInString(body.Note) > 2000 {
 			writeJSON(w, 400, map[string]string{"error": "invalid refund decision"})
 			return
 		}
@@ -560,6 +569,10 @@ func updateAdminRefundHandler(db *sql.DB) http.HandlerFunc {
 		}
 		defer tx.Rollback()
 		_, err = decideRefundTx(r.Context(), tx, id, admin.ID, body.Status, strings.TrimSpace(body.Note))
+		if errors.Is(err, errWalletLimit) {
+			writeJSON(w, 409, map[string]string{"error": "refund would exceed the buyer wallet limit"})
+			return
+		}
 		if errors.Is(err, errSellerInsufficientFunds) {
 			writeJSON(w, 409, map[string]string{"error": "cannot approve refund because a seller no longer has enough wallet balance to reverse the proceeds"})
 			return

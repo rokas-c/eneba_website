@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -86,10 +85,10 @@ func scheduleBackgroundJobs(ctx context.Context, db *sql.DB) {
 func queueScheduledJobs(ctx context.Context, db *sql.DB, now time.Time) {
 	slot := now.UTC().Truncate(5 * time.Minute).Format("20060102T1504")
 	if err := enqueueJob(ctx, db, jobWishlistPriceScan, map[string]string{}, 0, "wishlist-price-scan:"+slot); err != nil {
-		log.Printf("enqueue wishlist price scan: %v", err)
+		log.Print("enqueue wishlist price scan failed")
 	}
 	if err := enqueueJob(ctx, db, jobMaintenance, map[string]string{}, -5, "maintenance:"+now.UTC().Format("20060102")); err != nil {
-		log.Printf("enqueue queue maintenance: %v", err)
+		log.Print("enqueue queue maintenance failed")
 	}
 }
 
@@ -100,7 +99,7 @@ func runBackgroundWorker(ctx context.Context, db *sql.DB, workerID string) {
 		}
 		job, err := claimNextJob(ctx, db, workerID)
 		if err != nil {
-			log.Printf("claim background job: %v", err)
+			log.Print("claim background job failed")
 			if !waitQueue(ctx, time.Second) {
 				return
 			}
@@ -116,7 +115,7 @@ func runBackgroundWorker(ctx context.Context, db *sql.DB, workerID string) {
 		err = processBackgroundJob(jobCtx, db, *job)
 		cancel()
 		if finishErr := finishBackgroundJob(context.Background(), db, *job, err, time.Since(job.StartedAt)); finishErr != nil {
-			log.Printf("finish background job %d: %v", job.ID, finishErr)
+			log.Printf("finish background job %d failed", job.ID)
 		}
 	}
 }
@@ -180,7 +179,7 @@ func finishBackgroundJob(ctx context.Context, db *sql.DB, job backgroundJob, job
 	defer tx.Rollback()
 	outcome, message := "completed", "Job completed."
 	if jobErr != nil {
-		message = safeJobFailure(job.Type, jobErr)
+		message = "Job failed."
 		if job.Attempt < job.MaxAttempts {
 			outcome = "retrying"
 			_, err = tx.ExecContext(ctx, `UPDATE background_jobs SET status='pending',available_at=NOW()+($1 * INTERVAL '1 microsecond'),
@@ -200,18 +199,6 @@ func finishBackgroundJob(ctx context.Context, db *sql.DB, job backgroundJob, job
 		return err
 	}
 	return tx.Commit()
-}
-
-func safeJobFailure(jobType string, err error) string {
-	// Keep failure details useful without storing payloads such as order or key data.
-	message := strings.TrimSpace(err.Error())
-	if len(message) > 400 {
-		message = message[:400]
-	}
-	if message == "" {
-		message = "unknown error"
-	}
-	return fmt.Sprintf("%s: %s", jobType, message)
 }
 
 func processBackgroundJob(ctx context.Context, db *sql.DB, job backgroundJob) error {
@@ -263,7 +250,7 @@ func notifyOrderParties(ctx context.Context, db *sql.DB, orderID string) error {
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO notifications(user_id,kind,title,message,event_key)
 		SELECT u.id,'seller_sale','You made a sale',$2||string_agg(DISTINCT oi.product_name,', '),$3||CAST(u.id AS TEXT)
-		FROM order_items oi JOIN users u ON lower(u.email)=lower(oi.seller)
+		FROM order_items oi JOIN users u ON u.id=oi.seller_id
 		WHERE oi.order_id=$1 GROUP BY u.id ON CONFLICT(event_key) DO NOTHING`, orderID, "A buyer purchased: ", "order:"+orderID+":seller:")
 	if err != nil {
 		return errors.New("could not save seller sale notification")

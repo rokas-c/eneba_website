@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
+
+var reviewEmail = regexp.MustCompile(`[^\s@]+@[^\s@]+`)
 
 type productReview struct {
 	ID        int64     `json:"id"`
@@ -51,6 +54,8 @@ func productReviewsHandler(db *sql.DB) http.HandlerFunc {
 				return
 			}
 			review.Reviewer = "Verified buyer"
+			review.Title = reviewEmail.ReplaceAllString(review.Title, "[redacted]")
+			review.Body = reviewEmail.ReplaceAllString(review.Body, "[redacted]")
 			reviews = append(reviews, review)
 		}
 		if rows.Err() != nil {
@@ -126,6 +131,10 @@ func createProductReviewHandler(db *sql.DB) http.HandlerFunc {
 		}
 		request.Title = strings.TrimSpace(request.Title)
 		request.Body = strings.TrimSpace(request.Body)
+		if reviewEmail.MatchString(request.Title) || reviewEmail.MatchString(request.Body) {
+			writeJSON(w, 400, map[string]string{"error": "remove email addresses from the public review"})
+			return
+		}
 		if request.ItemID < 1 || request.Rating < 1 || request.Rating > 5 || utf8.RuneCountInString(request.Title) < 1 || utf8.RuneCountInString(request.Title) > 100 || utf8.RuneCountInString(request.Body) < 1 || utf8.RuneCountInString(request.Body) > 1000 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "choose 1–5 stars and enter a title and review between 1 and 1000 characters"})
 			return

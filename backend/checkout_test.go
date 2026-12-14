@@ -39,7 +39,9 @@ func checkoutFixture(t *testing.T, db *sql.DB, cipher *keyCipher) (buyerID, sell
 func checkoutRequest(t *testing.T, db *sql.DB, userID int64, offerID string) *http.Request {
 	t.Helper()
 	body := `{"items":[{"productSlug":"checkout-game","offerId":"` + offerID + `"}],"acknowledgePlatformRegion":true}`
-	return authenticatedTestRequest(t, db, userID, http.MethodPost, "/api/checkout", strings.NewReader(body))
+	r := authenticatedTestRequest(t, db, userID, http.MethodPost, "/api/checkout", strings.NewReader(body))
+	r.Header.Set("Idempotency-Key", "checkout-test")
+	return r
 }
 
 func TestCheckoutRejectsSelfPurchaseWithoutChangingState(t *testing.T) {
@@ -53,11 +55,11 @@ func TestCheckoutRejectsSelfPurchaseWithoutChangingState(t *testing.T) {
 		t.Fatalf("expected self-purchase rejection, got %d: %s", recorder.Code, recorder.Body.String())
 	}
 
-	var balance float64
+	var balance Money
 	if err := db.QueryRow(`SELECT balance FROM users WHERE id=$1`, sellerID).Scan(&balance); err != nil {
 		t.Fatal(err)
 	}
-	if balance != 20 {
+	if balance != 2000 {
 		t.Fatalf("self-purchase changed seller/buyer balance to %v", balance)
 	}
 	var orders, sales, available, sold int
@@ -92,7 +94,7 @@ func TestCheckoutAllowsBuyerToPurchaseAnotherSellersOffer(t *testing.T) {
 	if len(order.Items) != 1 || order.Items[0].Key != "CHECKOUT-KEY-1" {
 		t.Fatalf("checkout returned unexpected purchased items: %+v", order.Items)
 	}
-	var buyerBalance, sellerBalance float64
+	var buyerBalance, sellerBalance Money
 	if err := db.QueryRow(`SELECT balance FROM users WHERE id=$1`, buyerID).Scan(&buyerBalance); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +111,7 @@ func TestCheckoutAllowsBuyerToPurchaseAnotherSellersOffer(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FILTER(WHERE sold_order_id IS NULL), COUNT(*) FILTER(WHERE sold_order_id IS NOT NULL) FROM offer_inventory WHERE offer_id=$1`, offerID).Scan(&available, &sold); err != nil {
 		t.Fatal(err)
 	}
-	if buyerBalance != 40 || sellerBalance != 30 || orders != 1 || sales != 1 || available != 1 || sold != 1 {
+	if buyerBalance != 4000 || sellerBalance != 3000 || orders != 1 || sales != 1 || available != 1 || sold != 1 {
 		t.Fatalf("unexpected successful checkout state: buyer=%v seller=%v orders=%d sales=%d available=%d sold=%d", buyerBalance, sellerBalance, orders, sales, available, sold)
 	}
 }

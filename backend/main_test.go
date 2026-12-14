@@ -120,3 +120,42 @@ func TestServeHTTPGracefulShutdown(t *testing.T) {
 		t.Fatal("server did not exit after graceful shutdown")
 	}
 }
+
+func TestFrontendBlocksEnvironmentFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{".env", ".env.production", "production.env", "prod.env.local", "server.KEY", "db.sql", "app.log", "backup.bak", "cert.pem", ".gitconfig"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		frontendHandler(dir).ServeHTTP(w, httptest.NewRequest("GET", "/"+name, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatal("private file served")
+		}
+	}
+}
+
+func TestBrowserOriginProtection(t *testing.T) {
+	server := newHTTPServer(":8080", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	for origin, want := range map[string]int{"https://example.com": 204, "https://other.invalid": 403, "": 204} {
+		r := httptest.NewRequest("POST", "https://example.com/api/auth/login", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		server.Handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("origin %q got %d want %d", origin, w.Code, want)
+		}
+	}
+}
+
+func TestStrictJSON(t *testing.T) {
+	for _, body := range []string{`{"status":"approved"}{}`, `{"status":"ok","unknown":1}`, strings.Repeat(" ", 33) + "{}"} {
+		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
+		var v struct{ Status string }
+		if decodeStrictJSON(httptest.NewRecorder(), r, &v, 32) == nil {
+			t.Error("accepted invalid update")
+		}
+	}
+}

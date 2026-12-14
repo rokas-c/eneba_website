@@ -13,21 +13,21 @@ import (
 )
 
 type activityItem struct {
-	ID           int64   `json:"id"`
-	ReportID     int64   `json:"reportId,omitempty"`
-	ProductName  string  `json:"productName"`
-	Platform     string  `json:"platform"`
-	Seller       string  `json:"seller"`
-	Region       string  `json:"region"`
-	Price        float64 `json:"price"`
-	Currency     string  `json:"currency"`
-	ReportStatus string  `json:"reportStatus,omitempty"`
-	ReportNote   string  `json:"reportNote,omitempty"`
+	ID           int64            `json:"id"`
+	ReportID     int64            `json:"reportId,omitempty"`
+	ProductName  string           `json:"productName"`
+	Platform     string           `json:"platform"`
+	Seller       publicSellerName `json:"seller"`
+	Region       string           `json:"region"`
+	Price        Money            `json:"price"`
+	Currency     string           `json:"currency"`
+	ReportStatus string           `json:"reportStatus,omitempty"`
+	ReportNote   string           `json:"reportNote,omitempty"`
 }
 
 type activityOrder struct {
 	OrderID   string         `json:"orderId"`
-	Total     float64        `json:"total"`
+	Total     Money          `json:"total"`
 	Currency  string         `json:"currency"`
 	Status    string         `json:"status"`
 	CreatedAt time.Time      `json:"createdAt"`
@@ -59,7 +59,7 @@ func accountActivityHandler(db *sql.DB) http.HandlerFunc {
 		orderIndexes := make(map[string]int)
 		for rows.Next() {
 			var orderID string
-			var total float64
+			var total Money
 			var currency string
 			var orderStatus string
 			var createdAt time.Time
@@ -87,18 +87,18 @@ func accountActivityHandler(db *sql.DB) http.HandlerFunc {
 
 func accountOrderHandler(db *sql.DB, keyCipher *keyCipher) http.HandlerFunc {
 	type orderKeyItem struct {
-		ID          int64   `json:"id"`
-		ProductName string  `json:"productName"`
-		Platform    string  `json:"platform"`
-		Seller      string  `json:"seller"`
-		Region      string  `json:"region"`
-		Price       float64 `json:"price"`
-		Currency    string  `json:"currency"`
-		Key         string  `json:"key"`
+		ID          int64            `json:"id"`
+		ProductName string           `json:"productName"`
+		Platform    string           `json:"platform"`
+		Seller      publicSellerName `json:"seller"`
+		Region      string           `json:"region"`
+		Price       Money            `json:"price"`
+		Currency    string           `json:"currency"`
+		Key         string           `json:"key"`
 	}
 	type orderDetail struct {
 		OrderID   string         `json:"orderId"`
-		Total     float64        `json:"total"`
+		Total     Money          `json:"total"`
 		Currency  string         `json:"currency"`
 		CreatedAt time.Time      `json:"createdAt"`
 		Items     []orderKeyItem `json:"items"`

@@ -20,7 +20,7 @@ func reverseCompletedOrder(ctx context.Context, tx *sql.Tx, orderID string, expe
 		return errOrderNotReversible
 	}
 	var buyerID sql.NullInt64
-	var total float64
+	var total Money
 	var orderStatus string
 	err := tx.QueryRowContext(ctx, `SELECT user_id,total,order_status FROM orders WHERE id=$1 FOR UPDATE`, orderID).
 		Scan(&buyerID, &total, &orderStatus)
@@ -33,7 +33,7 @@ func reverseCompletedOrder(ctx context.Context, tx *sql.Tx, orderID string, expe
 
 	type sellerPayout struct {
 		userID int64
-		amount float64
+		amount Money
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT user_id,SUM(amount) FROM wallet_transactions
 		WHERE order_id=$1 AND kind='sale' GROUP BY user_id ORDER BY user_id`, orderID)
@@ -58,7 +58,7 @@ func reverseCompletedOrder(ctx context.Context, tx *sql.Tx, orderID string, expe
 	}
 
 	for _, seller := range sellers {
-		var balance float64
+		var balance Money
 		err := tx.QueryRowContext(ctx, `UPDATE users SET balance=balance-$1 WHERE id=$2 AND balance >= $1 RETURNING balance`, seller.amount, seller.userID).Scan(&balance)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errSellerInsufficientFunds
@@ -70,7 +70,7 @@ func reverseCompletedOrder(ctx context.Context, tx *sql.Tx, orderID string, expe
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET balance=balance+$1 WHERE id=$2`, total, buyerID.Int64); err != nil {
+	if _, err := creditWallet(ctx, tx, buyerID.Int64, total); err != nil {
 		return err
 	}
 	if total > 0 {

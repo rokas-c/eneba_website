@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,17 +19,17 @@ type wishlistEntry struct {
 	Region               string           `json:"region"`
 	Cover                string           `json:"cover"`
 	ImageURL             string           `json:"imageUrl"`
-	Price                float64          `json:"price"`
+	Price                Money            `json:"price"`
 	Currency             string           `json:"currency"`
 	Available            bool             `json:"available"`
-	TargetPrice          *float64         `json:"targetPrice"`
+	TargetPrice          *Money           `json:"targetPrice"`
 	NotifyOnPriceDrop    bool             `json:"notifyOnPriceDrop"`
 	NotifyOnAvailability bool             `json:"notifyOnAvailability"`
 	AddedAt              time.Time        `json:"addedAt"`
-	PreviousPrice        *float64         `json:"previousPrice"`
-	LowestPrice          *float64         `json:"lowestPrice"`
-	HighestPrice         *float64         `json:"highestPrice"`
-	AveragePrice         *float64         `json:"averagePrice"`
+	PreviousPrice        *Money           `json:"previousPrice"`
+	LowestPrice          *Money           `json:"lowestPrice"`
+	HighestPrice         *Money           `json:"highestPrice"`
+	AveragePrice         *Money           `json:"averagePrice"`
 	History              []map[string]any `json:"history"`
 	Offers               []Offer          `json:"offers"`
 }
@@ -48,11 +47,11 @@ func wishlistHandler(db *sql.DB) http.HandlerFunc {
 			(SELECT price FROM product_price_history h WHERE h.product_slug=p.slug ORDER BY recorded_at DESC,id DESC OFFSET 1 LIMIT 1),
 			(SELECT MIN(price) FROM product_price_history h WHERE h.product_slug=p.slug),
 			(SELECT MAX(price) FROM product_price_history h WHERE h.product_slug=p.slug),
-			(SELECT AVG(price) FROM product_price_history h WHERE h.product_slug=p.slug),
-			COALESCE((SELECT json_agg(json_build_object('price',h.price,'recordedAt',h.recorded_at) ORDER BY h.recorded_at)
+			(SELECT ROUND(AVG(price),2) FROM product_price_history h WHERE h.product_slug=p.slug),
+			COALESCE((SELECT json_agg(json_build_object('price',h.price::text,'recordedAt',h.recorded_at) ORDER BY h.recorded_at)
 				FROM (SELECT price,recorded_at FROM product_price_history WHERE product_slug=p.slug ORDER BY recorded_at DESC LIMIT 30) h),'[]'::json),
 			COALESCE((SELECT json_agg(json_build_object('id',o.id,'seller',o.seller,'price',o.price,'currency',o.currency,'region',o.region,'delivery',o.delivery) ORDER BY o.price)
-				FROM offers o WHERE o.product_slug=p.slug),'[]'::json)
+				FROM public_offers o WHERE o.product_slug=p.slug),'[]'::json)
 			FROM wishlist_items wi JOIN products p ON p.slug=wi.product_slug WHERE wi.user_id=$1 ORDER BY wi.added_at DESC`, user.ID)
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "could not load wishlist"})
@@ -62,28 +61,30 @@ func wishlistHandler(db *sql.DB) http.HandlerFunc {
 		result := make([]wishlistEntry, 0)
 		for rows.Next() {
 			var item wishlistEntry
-			var previous, low, high, average sql.NullFloat64
+			var previous, low, high, average sql.Null[Money]
 			var historyJSON, offersJSON []byte
 			if err := rows.Scan(&item.ID, &item.Slug, &item.Name, &item.Platform, &item.Region, &item.Cover, &item.ImageURL, &item.Price, &item.Currency, &item.Available, &item.TargetPrice, &item.NotifyOnPriceDrop, &item.NotifyOnAvailability, &item.AddedAt, &previous, &low, &high, &average, &historyJSON, &offersJSON); err != nil {
 				writeJSON(w, 500, map[string]string{"error": "could not load wishlist"})
 				return
 			}
 			if previous.Valid {
-				item.PreviousPrice = &previous.Float64
+				item.PreviousPrice = &previous.V
 			}
 			if low.Valid {
-				item.LowestPrice = &low.Float64
+				item.LowestPrice = &low.V
 			}
 			if high.Valid {
-				item.HighestPrice = &high.Float64
+				item.HighestPrice = &high.V
 			}
 			if average.Valid {
-				item.AveragePrice = &average.Float64
+				item.AveragePrice = &average.V
 			}
 			item.History = make([]map[string]any, 0)
 			item.Offers = make([]Offer, 0)
-			_ = json.Unmarshal(historyJSON, &item.History)
-			_ = json.Unmarshal(offersJSON, &item.Offers)
+			if json.Unmarshal(historyJSON, &item.History) != nil || json.Unmarshal(offersJSON, &item.Offers) != nil {
+				writeJSON(w, 500, map[string]string{"error": "invalid wishlist data"})
+				return
+			}
 			result = append(result, item)
 		}
 		if err := rows.Err(); err != nil {
@@ -103,7 +104,7 @@ func addWishlistItemHandler(db *sql.DB) http.HandlerFunc {
 		var body struct {
 			ProductSlug string `json:"productSlug"`
 		}
-		if decodeWishlistJSON(w, r, &body, 2*1024) != nil {
+		if decodeStrictJSON(w, r, &body, 2*1024) != nil {
 			writeJSON(w, 400, map[string]string{"error": "choose a product"})
 			return
 		}
@@ -144,11 +145,11 @@ func updateWishlistItemHandler(db *sql.DB) http.HandlerFunc {
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		var body struct {
-			TargetPrice          float64 `json:"targetPrice"`
-			NotifyOnPriceDrop    bool    `json:"notifyOnPriceDrop"`
-			NotifyOnAvailability bool    `json:"notifyOnAvailability"`
+			TargetPrice          Money `json:"targetPrice"`
+			NotifyOnPriceDrop    bool  `json:"notifyOnPriceDrop"`
+			NotifyOnAvailability bool  `json:"notifyOnAvailability"`
 		}
-		if err != nil || id < 1 || decodeWishlistJSON(w, r, &body, 2*1024) != nil || body.TargetPrice < 0 || body.TargetPrice > 99999 {
+		if err != nil || id < 1 || decodeStrictJSON(w, r, &body, 2*1024) != nil || body.TargetPrice < 0 || body.TargetPrice > 9_999_900 {
 			writeJSON(w, 400, map[string]string{"error": "enter valid alert settings"})
 			return
 		}
@@ -278,19 +279,6 @@ func accountForWishlist(w http.ResponseWriter, r *http.Request, db *sql.DB) (Acc
 		return Account{}, false
 	}
 	return user, true
-}
-
-func decodeWishlistJSON(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return errors.New("request must contain one JSON value")
-	}
-	return nil
 }
 
 func recordProductPrices(ctx context.Context, db *sql.DB) error {

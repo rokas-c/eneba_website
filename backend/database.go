@@ -12,16 +12,21 @@ import (
 var schemaSQL string
 
 func migrateDatabase(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, statement := range strings.Split(schemaSQL, ";") {
 		statement = strings.TrimSpace(statement)
 		if statement == "" {
 			continue
 		}
-		if _, err := db.ExecContext(ctx, statement); err != nil {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("execute schema statement: %w", err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func seedProducts(ctx context.Context, db *sql.DB, products []Product) error {
@@ -219,7 +224,7 @@ func loadProducts(ctx context.Context, db *sql.DB) ([]Product, error) {
 	rows.Close()
 
 	offerRows, err := db.QueryContext(ctx, `SELECT id, product_slug, seller, price, currency, region, delivery
-		FROM offers ORDER BY id`)
+		FROM public_offers ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +259,7 @@ func loadProduct(ctx context.Context, db *sql.DB, slug string) (Product, error) 
 	}
 	product.Offers = []Offer{}
 	rows, err := db.QueryContext(ctx, `SELECT id, seller, price, currency, region, delivery
-		FROM offers WHERE product_slug = $1 ORDER BY price`, slug)
+		FROM public_offers WHERE product_slug = $1 ORDER BY price`, slug)
 	if err != nil {
 		return Product{}, err
 	}
