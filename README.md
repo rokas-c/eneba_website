@@ -4,7 +4,7 @@ A digital game key marketplace built for the Eneba internship assignment. Compar
 
 **React 19 · TypeScript · Vite · Go · PostgreSQL**
 
-![Marketplace homepage with featured games and recommendations from the sample catalog](docs/screenshots/home.jpg)
+![Marketplace homepage with featured games and recommendations from the sample catalog](Screenshots/home.jpg)
 
 ## From search to checkout
 
@@ -12,11 +12,11 @@ Search by title, category or platform. The store supports typo-tolerant suggesti
 
 | Browse the catalog | Compare offers for Neon Rally |
 | :---: | :---: |
-| [![Desktop store with filters and game covers](docs/screenshots/store.jpg)](docs/screenshots/store.jpg) | [![Neon Rally on PS5 with two offers for the EU region](docs/screenshots/product.jpg)](docs/screenshots/product.jpg) |
+| [![Desktop store with filters and game covers](Screenshots/store.jpg)](Screenshots/store.jpg) | [![Neon Rally on PS5 with two offers for the EU region](Screenshots/product.jpg)](Screenshots/product.jpg) |
 
 | Mobile homepage | Store filters | Shopping cart |
 | :---: | :---: | :---: |
-| ![Mobile recommendations](docs/screenshots/mhome.jpg) | ![Platform and region filters on a phone](docs/screenshots/mstore.jpg) | ![A Neon Rally offer in the cart before checkout](docs/screenshots/mcart.jpg) |
+| ![Mobile recommendations](Screenshots/mhome.jpg) | ![Platform and region filters on a phone](Screenshots/mstore.jpg) | ![A Neon Rally offer in the cart before checkout](Screenshots/mcart.jpg) |
 
 Screenshots use the local sample catalog. Wallet deposits, purchases and refunds are simulated. No real money changes hands.
 
